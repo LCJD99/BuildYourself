@@ -11,7 +11,6 @@ import { POST as confirmPlan } from '../app/api/v2/weekly-plans/[weekStart]/draf
 import { POST as editReviewPlan } from '../app/api/v2/weekly-reviews/[weekStart]/messages/route';
 import { POST as confirmReviewPlan } from '../app/api/v2/weekly-reviews/[weekStart]/confirm/route';
 import { POST as submitActionFeedback } from '../app/api/v2/action-feedback/route';
-import { POST as submitUnplannedFeedback } from '../app/api/v2/unplanned-feedback/route';
 import { getGoalAttributeContributions } from '../lib/action-feedback-v2';
 
 const { proposeGoalDraft, proposeWeeklyPlan, proposeWeeklyReview, proposeActionAssessment } = vi.hoisted(() => ({
@@ -66,11 +65,11 @@ describe('v0.2 周复盘 HTTP API', () => {
       body: JSON.stringify({ actionId: originalAction.id, message: '我完成了一半。', idempotencyKey: 'week-one-feedback' }) }));
     expect(firstFeedback.status).toBe(201);
     proposeActionAssessment.mockResolvedValueOnce({ completion: 0.5, confidence: 0.8, reply: '这项计划外行动有帮助。', contributions: [{ attributeId: goal.attributes[0].id, amount: 0.4 }] });
-    const unplanned = await submitUnplannedFeedback(new Request('http://localhost/api/v2/unplanned-feedback', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    const unplanned = await submitActionFeedback(new Request('http://localhost/api/v2/action-feedback', { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ message: '额外练习英文对话。', performedOn: '2026-11-27', idempotencyKey: 'unplanned-practice' }) }));
-    expect((await unplanned.json()).kind).toBe('action');
+    expect((await unplanned.json()).kind).toBe('unplanned_action');
     proposeActionAssessment.mockResolvedValueOnce({ completion: 1, confidence: 1, reply: '已记录杂项。', contributions: [] });
-    const miscellaneous = await submitUnplannedFeedback(new Request('http://localhost/api/v2/unplanned-feedback', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    const miscellaneous = await submitActionFeedback(new Request('http://localhost/api/v2/action-feedback', { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ message: '整理了桌面。', performedOn: '2026-11-27', idempotencyKey: 'unplanned-misc' }) }));
     expect((await miscellaneous.json()).kind).toBe('misc');
     const response = await createReview(new Request('http://localhost/api/v2/weekly-reviews', {

@@ -9,7 +9,8 @@ import { POST as confirmWeeklyPlan } from '../app/api/v2/weekly-plans/[weekStart
 import { GET as getCalendarMonth } from '../app/api/v2/calendar/months/[month]/route';
 import { GET as getCalendarDay } from '../app/api/v2/calendar/days/[date]/route';
 import { POST as submitActionFeedback } from '../app/api/v2/action-feedback/route';
-import { GET as listMiscellaneous, POST as submitUnplannedFeedback } from '../app/api/v2/unplanned-feedback/route';
+import { GET as getActionFeedback } from '../app/api/v2/action-feedback/[id]/route';
+import { GET as getAction } from '../app/api/v2/actions/[id]/route';
 import { POST as createWeeklyReview } from '../app/api/v2/weekly-reviews/route';
 import { GET as getWeeklyReview } from '../app/api/v2/weekly-reviews/[weekStart]/route';
 import { POST as editWeeklyReview } from '../app/api/v2/weekly-reviews/[weekStart]/messages/route';
@@ -111,58 +112,86 @@ describe('v0.2 多目标与跨周闭环验收（HTTP，Agent 受控）', () => {
     expect(calendarActions[0].actionId).toBe(action.id);
     expect(calendarActions[0].goals.map((goal: { id: string }) => goal.id).sort()).toEqual([firstGoal.id, secondGoal.id].sort());
 
-    proposeActionAssessment.mockResolvedValueOnce({ completion: 0.5, confidence: 0.8, reply: '完成了一半。', contributions: [
+    proposeActionAssessment.mockResolvedValueOnce({ completion: 0.5, confidence: 0.8, reply: '完成了一部分。', contributions: [
       ...firstGoal.attributes.map((attribute: { id: string }) => ({ attributeId: attribute.id, amount: 0.5 })),
       ...secondGoal.attributes.map((attribute: { id: string }) => ({ attributeId: attribute.id, amount: 0.4 })),
     ] });
-    const feedbackBody = { actionId: action.id, message: '共享练习完成一半。', idempotencyKey: 'closure-planned-1' };
+    const feedbackBody = { actionId: action.id, message: '共享练习完成一半。', performedOn: '2026-11-25', idempotencyKey: 'closure-planned-1' };
     const submitPlanned = () => submitActionFeedback(new Request('http://localhost/api/v2/action-feedback', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(feedbackBody),
     }));
     const feedbackResponse = await submitPlanned();
     const feedback = await feedbackResponse.json();
     expect(feedbackResponse.status).toBe(201);
+    expect(feedback.kind).toBe('planned_action');
+    expect(feedback.source).toBe('planned');
     expect(feedback.feedback.assessment).toMatchObject({ completion: 0.5, confidence: 0.8 });
     expect(feedback.feedback.contributions).toHaveLength(4);
     const retryResponse = await submitPlanned();
     expect(retryResponse.status).toBe(200);
     expect((await retryResponse.json()).feedback.id).toBe(feedback.feedback.id);
     expect(proposeActionAssessment).toHaveBeenCalledTimes(1);
-    expect((await (await getCalendarDay(new Request('http://localhost/api/v2/calendar/days/2026-11-25'), params({ date: '2026-11-25' }))).json()).actions[0].completionFraction).toBe(0.5);
+    expect((await (await getCalendarDay(new Request('http://localhost/api/v2/calendar/days/2026-11-25'), params({ date: '2026-11-25' }))).json()).actions[0]).toMatchObject({
+      completionFraction: 0.5,
+      scheduledDate: '2026-11-25',
+      performedOn: '2026-11-25',
+    });
+
+    const actionRead = await getAction(new Request('http://localhost'), params({ id: action.id }));
+    expect(await actionRead.json()).toMatchObject({
+      actionId: action.id,
+      source: 'planned',
+      scheduledDate: '2026-11-25',
+      performedOn: '2026-11-25',
+      completionFraction: 0.5,
+    });
 
     proposeActionAssessment.mockResolvedValueOnce({ completion: 0.5, confidence: 0.8, reply: '额外练习有收益。', contributions: [
       { attributeId: firstGoal.attributes[0].id, amount: 0.4 },
     ] });
-    const unplannedResponse = await submitUnplannedFeedback(new Request('http://localhost/api/v2/unplanned-feedback', {
+    const unplannedResponse = await submitActionFeedback(new Request('http://localhost/api/v2/action-feedback', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ message: '周末额外练习表达。', performedOn: '2026-11-28', idempotencyKey: 'closure-unplanned-1' }),
     }));
     const unplanned = await unplannedResponse.json();
-    expect(unplanned.kind).toBe('action');
+    expect(unplanned.kind).toBe('unplanned_action');
+    expect(unplanned.source).toBe('unplanned');
     expect(unplanned.feedback.performedOn).toBe('2026-11-28');
-    const unplannedRetry = await submitUnplannedFeedback(new Request('http://localhost/api/v2/unplanned-feedback', {
+    const unplannedRetry = await submitActionFeedback(new Request('http://localhost/api/v2/action-feedback', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ message: '周末额外练习表达。', performedOn: '2026-11-28', idempotencyKey: 'closure-unplanned-1' }),
     }));
     expect(unplannedRetry.status).toBe(200);
     expect((await unplannedRetry.json()).feedback.id).toBe(unplanned.feedback.id);
     const actualDay = await getCalendarDay(new Request('http://localhost/api/v2/calendar/days/2026-11-28'), params({ date: '2026-11-28' }));
-    expect((await actualDay.json()).actions).toMatchObject([{ actionId: unplanned.feedback.actionId, source: 'unplanned' }]);
+    expect((await actualDay.json()).actions).toMatchObject([{
+      actionId: unplanned.feedback.actionId,
+      source: 'unplanned',
+      scheduledDate: null,
+      performedOn: '2026-11-28',
+    }]);
     const monthAfterUnplanned = await getCalendarMonth(new Request('http://localhost/api/v2/calendar/months/2026-11'), params({ month: '2026-11' }));
     expect((await monthAfterUnplanned.json()).dates).toContain('2026-11-28');
     const unplannedContributionTrace = await getAttributeContributions(new Request('http://localhost'), params({ id: firstGoal.id, attributeId: firstGoal.attributes[0].id }));
     expect((await unplannedContributionTrace.json()).contributions).toContainEqual(expect.objectContaining({ actionId: unplanned.feedback.actionId }));
 
     proposeActionAssessment.mockResolvedValueOnce({ completion: 1, confidence: 1, reply: '记录为杂项。', contributions: [] });
-    const miscellaneous = await submitUnplannedFeedback(new Request('http://localhost/api/v2/unplanned-feedback', {
+    const miscellaneous = await submitActionFeedback(new Request('http://localhost/api/v2/action-feedback', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ message: '整理了桌面。', performedOn: '2026-11-28', idempotencyKey: 'closure-misc-1' }),
     }));
     const miscellaneousResult = await miscellaneous.json();
     expect(miscellaneousResult.kind).toBe('misc');
+    expect(miscellaneousResult.source).toBe('misc');
+    expect(miscellaneousResult.actionId).toBeNull();
     expect(miscellaneousResult.feedback.contributions).toEqual([]);
-    const miscellaneousList = await listMiscellaneous();
-    expect((await miscellaneousList.json()).miscellaneous).toContainEqual(expect.objectContaining({ message: '整理了桌面。', performedOn: '2026-11-28' }));
+    const reopenedMisc = await getActionFeedback(new Request('http://localhost'), params({ id: miscellaneousResult.id }));
+    expect(await reopenedMisc.json()).toMatchObject({
+      id: miscellaneousResult.id,
+      kind: 'misc',
+      source: 'misc',
+      misc: { message: '整理了桌面。', performedOn: '2026-11-28' },
+    });
     const goalAfterMiscRead = await getGoal(new Request('http://localhost'), params({ id: firstGoal.id }));
     const progressAfterMisc = (await goalAfterMiscRead.json()).goal.attributes.map((item: { progress: number }) => item.progress);
     expect(progressAfterMisc[0]).toBeCloseTo(0.36, 10);

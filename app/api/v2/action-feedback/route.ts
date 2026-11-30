@@ -1,12 +1,12 @@
 import { apiError } from '../api-error';
-import { submitPlannedActionFeedback } from '../../../../lib/action-feedback-v2';
+import { submitActionFeedback } from '../../../../lib/action-feedback-v2';
 
 export const dynamic = 'force-dynamic';
 
 export async function POST(request: Request) {
   try {
     const body = await request.json();
-    const result = await submitPlannedActionFeedback({
+    const result = await submitActionFeedback({
       actionId: body?.actionId,
       message: body?.message,
       idempotencyKey: body?.idempotencyKey,

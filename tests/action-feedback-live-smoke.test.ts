@@ -9,7 +9,6 @@ import { POST as confirmWeeklyPlan } from '../app/api/v2/weekly-plans/[weekStart
 import { POST as submitFeedback } from '../app/api/v2/action-feedback/route';
 import { GET as getFeedback } from '../app/api/v2/action-feedback/[id]/route';
 import { GET as getAttributeContributions } from '../app/api/v2/goals/[id]/attributes/[attributeId]/contributions/route';
-import { POST as submitUnplannedFeedback } from '../app/api/v2/unplanned-feedback/route';
 import { GET as getCalendarDay } from '../app/api/v2/calendar/days/[date]/route';
 
 const liveAgentSmoke = process.env.RUN_PI_AGENT_SMOKE === '1' ? describe : describe.skip;
@@ -102,18 +101,18 @@ liveAgentSmoke('真实 PI Agent 计划内行动反馈 HTTP 烟测', () => {
       }), params(draft.id));
       if (confirmedGoal.status === 201) {
         const performedOn = new Date().toISOString().slice(0, 10);
-        const response = await submitUnplannedFeedback(new Request('http://localhost/api/v2/unplanned-feedback', {
+        const response = await submitFeedback(new Request('http://localhost/api/v2/action-feedback', {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ message: '今天临时用英语向同事介绍了项目。', performedOn, idempotencyKey: randomUUID() }),
         }));
         expect(response.status, JSON.stringify(await response.clone().json())).toBe(201);
         const result = await response.json();
-        expect(['action', 'misc']).toContain(result.kind);
+        expect(['unplanned_action', 'misc']).toContain(result.kind);
         expect(result.feedback.performedOn).toBe(performedOn);
-        if (result.kind === 'action') {
+        if (result.kind === 'unplanned_action') {
           const calendar = await getCalendarDay(new Request('http://localhost'), dayParams(performedOn));
           expect((await calendar.json()).actions).toContainEqual(expect.objectContaining({
-            actionId: result.feedback.actionId, source: 'unplanned', scheduledDate: performedOn,
+            actionId: result.feedback.actionId, source: 'unplanned', scheduledDate: null, performedOn,
           }));
         }
         return;

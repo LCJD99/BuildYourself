@@ -79,7 +79,10 @@ async function enableGoal() {
   const enabled = await confirmDraft(new Request(`http://localhost/api/v2/goal-drafts/${draft.id}/confirm`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ revision: draft.revision }),
   }), params({ id: draft.id }));
-  return enabled.json() as Promise<{ goal: { id: string }; weeklyPlanGeneration: { plan: { id: string; weekStart: string; revision: number; actions: Array<{ id: string }> } } }>;
+  return enabled.json() as Promise<{
+    goal: { id: string; attributes: Array<{ id: string; name: string }> };
+    weeklyPlanGeneration: { plan: { id: string; weekStart: string; revision: number; actions: Array<{ id: string }> } };
+  }>;
 }
 
 async function confirmPlan(weekStart: string, revision: number) {
@@ -105,7 +108,13 @@ describe('v0.2 月历与每日安排 HTTP API', () => {
     expect((await may.json()).dates).toEqual(['2026-05-01']);
 
     const aprilDay = await getCalendarDay(new Request('http://localhost/api/v2/calendar/days/2026-04-30?timeZone=Asia%2FShanghai'), params({ date: '2026-04-30' }));
-    expect((await aprilDay.json()).actions).toMatchObject([{ scheduledDate: '2026-04-30', source: 'planned', completionFraction: null }]);
+    expect((await aprilDay.json()).actions).toMatchObject([{
+      scheduledDate: '2026-04-30',
+      performedOn: null,
+      submittedAt: null,
+      source: 'planned',
+      completionFraction: null,
+    }]);
     const emptyDay = await getCalendarDay(new Request('http://localhost/api/v2/calendar/days/2026-04-29?timeZone=Asia%2FShanghai'), params({ date: '2026-04-29' }));
     expect((await emptyDay.json()).actions).toEqual([]);
 
@@ -138,26 +147,86 @@ describe('v0.2 月历与每日安排 HTTP API', () => {
     expect(actions[0].goals.every((goal: { attributes: unknown[] }) => goal.attributes.length > 0)).toBe(true);
   });
 
-  it('提交行动反馈后，单日接口返回最新完成度', async () => {
+  it('提交行动反馈后，单日接口返回最新完成度、performedOn 与 submittedAt', async () => {
     const { goal, weeklyPlanGeneration } = await enableGoal();
     const plan = weeklyPlanGeneration.plan;
     expect((await confirmPlan(plan.weekStart, plan.revision)).status).toBe(200);
     const actionId = plan.actions[0].id;
 
     const before = await getCalendarDay(new Request('http://localhost/api/v2/calendar/days/2026-04-30'), params({ date: '2026-04-30' }));
-    expect((await before.json()).actions[0].completionFraction).toBeNull();
+    expect((await before.json()).actions[0]).toMatchObject({
+      completionFraction: null,
+      performedOn: null,
+      submittedAt: null,
+    });
 
     const feedback = await submitFeedback(new Request('http://localhost/api/v2/action-feedback', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ actionId, message: '我完成了一半。', idempotencyKey: 'calendar-feedback' }),
+      body: JSON.stringify({ actionId, message: '我完成了一半。', performedOn: '2026-04-30', idempotencyKey: 'calendar-feedback' }),
     }));
     expect(feedback.status).toBe(201);
+    const saved = await feedback.json();
 
     const after = await getCalendarDay(new Request('http://localhost/api/v2/calendar/days/2026-04-30'), params({ date: '2026-04-30' }));
     const { actions } = await after.json();
     expect(actions).toHaveLength(1);
-    expect(actions[0]).toMatchObject({ actionId, completionFraction: 0.5 });
+    expect(actions[0]).toMatchObject({
+      actionId,
+      scheduledDate: '2026-04-30',
+      performedOn: '2026-04-30',
+      submittedAt: saved.submittedAt,
+      completionFraction: 0.5,
+    });
     expect(actions[0].goals[0].id).toBe(goal.id);
+  });
+
+  it('补报过去日期的计划外行动按实际发生日期归入月历与单日，杂项不出现在日历', async () => {
+    const { goal } = await enableGoal();
+    // Current system time in Shanghai is 2026-05-01; report an unplanned action performed on 2026-04-28 (Monday) and a misc item on 2026-04-29.
+    proposeActionAssessment.mockResolvedValueOnce({
+      completion: 0.8,
+      confidence: 0.9,
+      reply: '补报的额外练习有收益。',
+      contributions: [{ attributeId: goal.attributes[0].id, amount: 0.5 }],
+    });
+    const unplannedResponse = await submitFeedback(new Request('http://localhost/api/v2/action-feedback', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message: '周一额外做了口语跟读。', performedOn: '2026-04-28', idempotencyKey: 'backdated-unplanned' }),
+    }));
+    expect(unplannedResponse.status).toBe(201);
+    const unplanned = await unplannedResponse.json();
+    expect(unplanned.kind).toBe('unplanned_action');
+
+    proposeActionAssessment.mockResolvedValueOnce({
+      completion: 1,
+      confidence: 1,
+      reply: '无属性收益，记为杂项。',
+      contributions: [],
+    });
+    const miscResponse = await submitFeedback(new Request('http://localhost/api/v2/action-feedback', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message: '周二买了新笔记本。', performedOn: '2026-04-29', idempotencyKey: 'backdated-misc' }),
+    }));
+    expect(miscResponse.status).toBe(201);
+    expect((await miscResponse.json()).kind).toBe('misc');
+
+    const aprilMonth = await getCalendarMonth(new Request('http://localhost/api/v2/calendar/months/2026-04'), params({ month: '2026-04' }));
+    expect((await aprilMonth.json()).dates).toEqual(['2026-04-28']);
+    const mayMonth = await getCalendarMonth(new Request('http://localhost/api/v2/calendar/months/2026-05'), params({ month: '2026-05' }));
+    expect((await mayMonth.json()).dates).toEqual([]);
+
+    const april28 = await getCalendarDay(new Request('http://localhost/api/v2/calendar/days/2026-04-28'), params({ date: '2026-04-28' }));
+    expect((await april28.json()).actions).toMatchObject([{
+      actionId: unplanned.actionId,
+      source: 'unplanned',
+      scheduledDate: null,
+      performedOn: '2026-04-28',
+      submittedAt: '2026-04-30T17:00:00.000Z',
+      completionFraction: 0.8,
+      goals: [{ id: goal.id, attributes: [{ id: goal.attributes[0].id }] }],
+    }]);
+    const april29 = await getCalendarDay(new Request('http://localhost/api/v2/calendar/days/2026-04-29'), params({ date: '2026-04-29' }));
+    expect((await april29.json()).actions).toEqual([]);
   });
 
   it('拒绝无效日期、月份和时区', async () => {

@@ -1,7 +1,6 @@
 import { GoalDraftError, listEnabledGoals } from './goal-drafts-v2';
 import { listConfirmedWeeklyPlanActions } from './weekly-plans-v2';
-import { getLatestActionCompletionByIds } from './action-feedback-v2';
-import { listUnplannedActionsForCalendar } from './action-feedback-v2';
+import { getLatestActionFeedbackMetaByIds, listUnplannedActionsForCalendar, type UnplannedCalendarAction } from './action-feedback-v2';
 import type { WeeklyPlanAction } from './weekly-plan-agent';
 
 const defaultTimeZone = 'Asia/Shanghai';
@@ -16,7 +15,9 @@ export type V2CalendarAction = {
   actionId: string;
   title: string;
   description: string;
-  scheduledDate: string;
+  scheduledDate: string | null;
+  performedOn: string | null;
+  submittedAt: string | null;
   source: 'planned' | 'unplanned';
   goals: CalendarGoal[];
   completionFraction: number | null;
@@ -54,28 +55,43 @@ function readConfirmedActions(startDate: string, endDate: string): WeeklyPlanAct
   return listConfirmedWeeklyPlanActions(startDate, endDate);
 }
 
-function dailyActionDetails(actions: WeeklyPlanAction[], unplannedIds: Set<string> = new Set()): V2CalendarAction[] {
+function mergeGoalLists(existing: CalendarGoal[], incoming: CalendarGoal[]): CalendarGoal[] {
+  const goals = new Map<string, CalendarGoal>(existing.map(goal => [goal.id, { ...goal, attributes: [...goal.attributes] }]));
+  for (const goal of incoming) {
+    const prev = goals.get(goal.id);
+    if (!prev) {
+      goals.set(goal.id, { ...goal, attributes: [...goal.attributes] });
+      continue;
+    }
+    const attributes = new Map(prev.attributes.map(attr => [attr.id, attr]));
+    for (const attr of goal.attributes) attributes.set(attr.id, attr);
+    prev.attributes = [...attributes.values()];
+  }
+  return [...goals.values()];
+}
+
+function dailyActionDetails(planned: WeeklyPlanAction[], unplanned: UnplannedCalendarAction[]): V2CalendarAction[] {
   const goalsById = new Map(listEnabledGoals().map(goal => [goal.id, goal]));
-  const attributesForAction = (action: WeeklyPlanAction, goalId: string) => {
-    const goal = goalsById.get(goalId);
-    if (!goal) return [];
-    return goal.attributes
-      .filter(attribute => action.attributeIds.includes(attribute.id))
-      .map(attribute => ({ id: attribute.id, name: attribute.name }));
-  };
+  const visibleGoalsForAction = (action: WeeklyPlanAction): CalendarGoal[] => action.goalIds
+    .filter(goalId => goalsById.has(goalId))
+    .map(goalId => {
+      const goal = goalsById.get(goalId)!;
+      return {
+        id: goal.id,
+        title: goal.title,
+        attributes: goal.attributes
+          .filter(attribute => action.attributeIds.includes(attribute.id))
+          .map(attribute => ({ id: attribute.id, name: attribute.name })),
+      };
+    });
+
   const actionsById = new Map<string, V2CalendarAction>();
-  for (const action of actions) {
-    const visibleGoals = action.goalIds
-      .filter(goalId => goalsById.has(goalId))
-      .map(goalId => {
-        const goal = goalsById.get(goalId)!;
-        return { id: goal.id, title: goal.title, attributes: attributesForAction(action, goalId) };
-      });
+
+  for (const action of planned) {
+    const visibleGoals = visibleGoalsForAction(action);
     const current = actionsById.get(action.id);
     if (current) {
-      const goals = new Map(current.goals.map(goal => [goal.id, goal]));
-      for (const goal of visibleGoals) goals.set(goal.id, goal);
-      current.goals = [...goals.values()];
+      current.goals = mergeGoalLists(current.goals, visibleGoals);
       continue;
     }
     actionsById.set(action.id, {
@@ -83,35 +99,75 @@ function dailyActionDetails(actions: WeeklyPlanAction[], unplannedIds: Set<strin
       title: action.title,
       description: action.description,
       scheduledDate: action.date,
-      source: unplannedIds.has(action.id) ? 'unplanned' : 'planned',
+      performedOn: null,
+      submittedAt: null,
+      source: 'planned',
       goals: visibleGoals,
       // Date-only plans have no assessment until the feedback API records one.
       completionFraction: null,
     });
   }
-  const completionByActionId = getLatestActionCompletionByIds([...actionsById.keys()]);
-  for (const [actionId, action] of actionsById) {
-    action.completionFraction = completionByActionId[actionId] ?? null;
+
+  for (const item of unplanned) {
+    const visibleGoals = visibleGoalsForAction(item.action);
+    const current = actionsById.get(item.action.id);
+    if (current) {
+      current.goals = mergeGoalLists(current.goals, visibleGoals);
+      continue;
+    }
+    actionsById.set(item.action.id, {
+      actionId: item.action.id,
+      title: item.action.title,
+      description: item.action.description,
+      scheduledDate: null,
+      performedOn: item.performedOn,
+      submittedAt: item.submittedAt,
+      source: 'unplanned',
+      goals: visibleGoals,
+      completionFraction: item.completionFraction,
+    });
   }
-  // Scheduled dates are plain YYYY-MM-DD values in the calendar's date grain.
+
+  const metaByActionId = getLatestActionFeedbackMetaByIds([...actionsById.keys()]);
+  for (const [actionId, action] of actionsById) {
+    const meta = metaByActionId[actionId];
+    if (!meta) continue;
+    action.completionFraction = meta.completionFraction;
+    if (action.source === 'planned') {
+      action.performedOn = meta.performedOn;
+      action.submittedAt = meta.submittedAt;
+    } else {
+      action.performedOn = meta.performedOn ?? action.performedOn;
+      action.submittedAt = meta.submittedAt ?? action.submittedAt;
+    }
+  }
+
   return [...actionsById.values()].sort((left, right) =>
-    left.scheduledDate.localeCompare(right.scheduledDate) || left.actionId.localeCompare(right.actionId));
+    (left.scheduledDate ?? left.performedOn ?? '').localeCompare(right.scheduledDate ?? right.performedOn ?? '')
+    || left.actionId.localeCompare(right.actionId));
 }
 
 export function getCalendarMonth(month: string, timeZoneValue?: string) {
   const { start, end } = dateForMonth(month);
   const timeZone = calendarTimeZone(timeZoneValue);
-  const actions = readConfirmedActions(start, end);
+  const planned = readConfirmedActions(start, end);
   const unplanned = listUnplannedActionsForCalendar(start, end);
-  return { month, timeZone, dates: [...new Set([...actions, ...unplanned].map(action => action.date))].sort() };
+  return {
+    month,
+    timeZone,
+    dates: [...new Set([
+      ...planned.map(action => action.date),
+      ...unplanned.map(item => item.performedOn),
+    ])].sort(),
+  };
 }
 
 export function getCalendarDay(dateValue: string, timeZoneValue?: string) {
   const date = calendarDate(dateValue);
   const timeZone = calendarTimeZone(timeZoneValue);
-  const unplanned = listUnplannedActionsForCalendar(date, date);
   return {
-    date, timeZone,
-    actions: dailyActionDetails([...readConfirmedActions(date, date), ...unplanned], new Set(unplanned.map(action => action.id))),
+    date,
+    timeZone,
+    actions: dailyActionDetails(readConfirmedActions(date, date), listUnplannedActionsForCalendar(date, date)),
   };
 }
