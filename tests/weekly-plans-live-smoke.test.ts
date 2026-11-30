@@ -6,9 +6,9 @@ import { join } from 'node:path';
 import { POST as createDraft } from '../app/api/v2/goal-drafts/route';
 import { POST as sendGoalMessage } from '../app/api/v2/goal-drafts/[id]/messages/route';
 import { POST as confirmGoal } from '../app/api/v2/goal-drafts/[id]/confirm/route';
-import { POST as editWeeklyPlan } from '../app/api/v2/weekly-plans/[id]/messages/route';
-import { POST as confirmWeeklyPlan } from '../app/api/v2/weekly-plans/[id]/confirm/route';
-import { GET as getWeeklyPlan } from '../app/api/v2/weekly-plans/[id]/route';
+import { POST as editWeeklyPlan } from '../app/api/v2/weekly-plans/[weekStart]/draft/messages/route';
+import { POST as confirmWeeklyPlan } from '../app/api/v2/weekly-plans/[weekStart]/draft/confirm/route';
+import { GET as getWeeklyPlan } from '../app/api/v2/weekly-plans/[weekStart]/route';
 
 const liveAgentSmoke = process.env.RUN_PI_AGENT_SMOKE === '1' ? describe : describe.skip;
 
@@ -16,6 +16,7 @@ liveAgentSmoke('真实 PI Agent 首周规划 HTTP 烟测', () => {
   const directory = mkdtempSync(join(tmpdir(), 'buildyourself-live-weekly-plan-'));
   const originalDatabase = process.env.BUILDYOURSELF_DB;
   const context = (id: string) => ({ params: Promise.resolve({ id }) });
+  const weekContext = (weekStart: string) => ({ params: Promise.resolve({ weekStart }) });
 
   beforeAll(() => { process.env.BUILDYOURSELF_DB = join(directory, `${randomUUID()}.sqlite`); });
   afterAll(() => {
@@ -42,17 +43,17 @@ liveAgentSmoke('真实 PI Agent 首周规划 HTTP 烟测', () => {
         const first = enabled.weeklyPlanGeneration.plan;
         expect(first.actions.length).toBeGreaterThan(0);
 
-        const edit = await editWeeklyPlan(new Request(`http://localhost/api/v2/weekly-plans/${first.id}/messages`, {
+        const edit = await editWeeklyPlan(new Request(`http://localhost/api/v2/weekly-plans/${first.weekStart}/draft/messages`, {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ revision: first.revision, message: '请将其中一个行动改到这周的星期三，其他目标关联和属性保持不变。' }),
-        }), context(first.id));
+        }), weekContext(first.weekStart));
         expect(edit.status, JSON.stringify(await edit.clone().json())).toBe(200);
         const revised = (await edit.json()).plan;
-        const confirmed = await confirmWeeklyPlan(new Request(`http://localhost/api/v2/weekly-plans/${first.id}/confirm`, {
+        const confirmed = await confirmWeeklyPlan(new Request(`http://localhost/api/v2/weekly-plans/${first.weekStart}/draft/confirm`, {
           method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ revision: revised.revision }),
-        }), context(first.id));
+        }), weekContext(first.weekStart));
         expect(confirmed.status, JSON.stringify(await confirmed.clone().json())).toBe(200);
-        const reopened = await getWeeklyPlan(new Request('http://localhost'), context(first.id));
+        const reopened = await getWeeklyPlan(new Request('http://localhost'), weekContext(first.weekStart));
         expect((await reopened.json()).versions).toHaveLength(2);
         return;
       }

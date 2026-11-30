@@ -3,7 +3,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { GoalDraftError, listEnabledGoals } from './goal-drafts-v2';
 import { openDatabase } from './store';
 import { getLatestActionCompletionByIds, getActionFeedbackForAction, listUnplannedItemsForReview } from './action-feedback-v2';
-import { confirmWeeklyPlan, getConfirmedWeeklyPlanForWeek, getWeeklyPlan, getWeeklyPlanForGoal, saveWeeklyPlanDraft, validateWeeklyPlanProposal } from './weekly-plans-v2';
+import { confirmWeeklyPlan, getConfirmedWeeklyPlanForWeek, getLatestWeeklyPlanForWeek, getWeeklyPlan, saveWeeklyPlanDraft, validateWeeklyPlanProposal } from './weekly-plans-v2';
 import { proposeWeeklyReview } from './weekly-review-agent';
 import { currentWeekStart } from './weekly-plans-v2';
 
@@ -88,8 +88,8 @@ export async function createWeeklyReview(input: { weekStart: unknown; weekFeedba
   const goals = listEnabledGoals();
   if (!goals.length) throw new GoalDraftError('没有已启用目标，无法生成下周规划。', 409);
   const nextWeekStart = nextWeek(weekStart);
-  const nextWeekSnapshot = getWeeklyPlanForGoal(goals[0].id, nextWeekStart);
-  const expectedRevision = nextWeekSnapshot.plan?.revision ?? 0;
+  const nextWeekPlan = getLatestWeeklyPlanForWeek(nextWeekStart);
+  const expectedRevision = nextWeekPlan?.revision ?? 0;
   const completions = getLatestActionCompletionByIds(currentPlan.actions.map(action => action.id));
   const priorFeedback = currentPlan.actions.flatMap(action => getActionFeedbackForAction(action.id));
   const unplannedItems = listUnplannedItemsForReview(weekStart, lastDayOfWeek(weekStart));
@@ -97,7 +97,7 @@ export async function createWeeklyReview(input: { weekStart: unknown; weekFeedba
   const incomplete = currentPlan.actions.filter(action => (completions[action.id] ?? 0) < 1).map(action => ({
     ...action, date: nextWeekStart,
   }));
-  const priorNextWeekActions = nextWeekSnapshot.plan?.actions ?? [];
+  const priorNextWeekActions = nextWeekPlan?.actions ?? [];
   const planningById = new Map(priorNextWeekActions.map(action => [action.id, action]));
   for (const action of incomplete) planningById.set(action.id, action);
   const planningActions = [...planningById.values()];

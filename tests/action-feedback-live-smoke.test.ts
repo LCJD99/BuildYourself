@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { POST as createDraft } from '../app/api/v2/goal-drafts/route';
 import { POST as confirmGoal } from '../app/api/v2/goal-drafts/[id]/confirm/route';
-import { POST as confirmWeeklyPlan } from '../app/api/v2/weekly-plans/[id]/confirm/route';
+import { POST as confirmWeeklyPlan } from '../app/api/v2/weekly-plans/[weekStart]/draft/confirm/route';
 import { POST as submitFeedback } from '../app/api/v2/action-feedback/route';
 import { GET as getFeedback } from '../app/api/v2/action-feedback/[id]/route';
 import { GET as getAttributeContributions } from '../app/api/v2/goals/[id]/attributes/[attributeId]/contributions/route';
@@ -18,6 +18,7 @@ liveAgentSmoke('真实 PI Agent 计划内行动反馈 HTTP 烟测', () => {
   const directory = mkdtempSync(join(tmpdir(), 'buildyourself-live-action-feedback-'));
   const originalDatabase = process.env.BUILDYOURSELF_DB;
   const params = (id: string) => ({ params: Promise.resolve({ id }) });
+  const weekParams = (weekStart: string) => ({ params: Promise.resolve({ weekStart }) });
   const dayParams = (date: string) => ({ params: Promise.resolve({ date }) });
 
   beforeAll(() => { process.env.BUILDYOURSELF_DB = join(directory, `${randomUUID()}.sqlite`); });
@@ -42,9 +43,9 @@ liveAgentSmoke('真实 PI Agent 计划内行动反馈 HTTP 烟测', () => {
         const { goal, weeklyPlanGeneration } = await confirmedGoal.json();
         expect(weeklyPlanGeneration.status, JSON.stringify(weeklyPlanGeneration)).toBe('ready');
         const plan = weeklyPlanGeneration.plan;
-        const confirmedPlan = await confirmWeeklyPlan(new Request(`http://localhost/api/v2/weekly-plans/${plan.id}/confirm`, {
+        const confirmedPlan = await confirmWeeklyPlan(new Request(`http://localhost/api/v2/weekly-plans/${plan.weekStart}/draft/confirm`, {
           method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ revision: plan.revision }),
-        }), params(plan.id));
+        }), weekParams(plan.weekStart));
         expect(confirmedPlan.status, JSON.stringify(await confirmedPlan.clone().json())).toBe(200);
 
         const action = plan.actions[0];

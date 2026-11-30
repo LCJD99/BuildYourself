@@ -9,7 +9,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     const result = confirmGoalDraft(id, body.revision);
     const weekStart = currentWeekStart();
     let snapshot = getWeeklyPlanForGoal(result.goal.id, weekStart);
-    if (!result.idempotent || snapshot.generation.status === 'not_started') {
+    if (!result.idempotent || snapshot.generation.status === 'not_started' || snapshot.generation.status === 'failed') {
       try {
         await generateWeeklyPlanForGoal(result.goal.id, weekStart);
       } catch {
@@ -18,6 +18,8 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
       snapshot = getWeeklyPlanForGoal(result.goal.id, weekStart);
     }
     return Response.json({
+      goalId: result.goal.id,
+      weekStart,
       goal: result.goal,
       weeklyPlanGeneration: {
         ...snapshot.generation,

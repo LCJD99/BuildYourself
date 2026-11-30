@@ -88,12 +88,15 @@ describe('v0.2 目标草稿 HTTP API', () => {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ revision: updated.revision }),
     }), params(first.id));
-    const { goal, weeklyPlanGeneration } = await confirmed.json();
+    const { goalId, weekStart, goal, weeklyPlanGeneration } = await confirmed.json();
     const goals = await (await listGoals()).json();
     const detail = await (await getGoal(new Request('http://localhost'), params(goal.id))).json();
 
     expect(confirmed.status).toBe(201);
+    expect(goalId).toBe(goal.id);
+    expect(weekStart).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     expect(weeklyPlanGeneration.status).toBe('ready');
+    expect(weeklyPlanGeneration.weekStart).toBe(weekStart);
     expect(weeklyPlanGeneration.plan.actions).toHaveLength(1);
     expect(goals.goals).toHaveLength(1);
     expect(detail.goal).toMatchObject({
@@ -143,10 +146,61 @@ describe('v0.2 目标草稿 HTTP API', () => {
 
     const first = await confirmDraft(request(), params(draft.id));
     const second = await confirmDraft(request(), params(draft.id));
-    const firstGoal = (await first.json()).goal;
-    const secondGoal = (await second.json()).goal;
+    const firstBody = await first.json();
+    const secondBody = await second.json();
 
-    expect(firstGoal.id).toBe(secondGoal.id);
+    expect(first.status).toBe(201);
+    expect(second.status).toBe(200);
+    expect(firstBody.goalId).toBe(firstBody.goal.id);
+    expect(secondBody.goalId).toBe(firstBody.goal.id);
+    expect(firstBody.weekStart).toBe(secondBody.weekStart);
+    expect(proposeWeeklyPlan).toHaveBeenCalledOnce();
+    expect((await (await listGoals()).json()).goals).toHaveLength(1);
+  });
+
+  it('首周规划生成失败后，重提交同一版本确认沿用已启用目标并重试生成', async () => {
+    const created = await createDraft(new Request('http://localhost/api/v2/goal-drafts', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message: '我想学英语' }),
+    }));
+    const { draft } = await created.json();
+    const updated = await sendMessage(new Request(`http://localhost/api/v2/goal-drafts/${draft.id}/messages`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message: '我希望完成英文项目介绍。', revision: draft.revision }),
+    }), params(draft.id));
+    const ready = (await updated.json()).draft;
+
+    proposeWeeklyPlan.mockRejectedValueOnce(new Error('首周规划服务暂时不可用'));
+    const request = () => new Request(`http://localhost/api/v2/goal-drafts/${draft.id}/confirm`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ revision: ready.revision }),
+    });
+
+    const first = await confirmDraft(request(), params(draft.id));
+    const firstBody = await first.json();
+    expect(first.status).toBe(201);
+    expect(firstBody.goalId).toBe(firstBody.goal.id);
+    expect(firstBody.weeklyPlanGeneration).toMatchObject({
+      status: 'failed',
+      goalId: firstBody.goal.id,
+      weekStart: firstBody.weekStart,
+      attempts: 1,
+    });
+    expect(firstBody.weeklyPlanGeneration.plan).toBeUndefined();
+
+    const retried = await confirmDraft(request(), params(draft.id));
+    const retriedBody = await retried.json();
+    expect(retried.status).toBe(200);
+    expect(retriedBody.goalId).toBe(firstBody.goalId);
+    expect(retriedBody.weekStart).toBe(firstBody.weekStart);
+    expect(retriedBody.weeklyPlanGeneration).toMatchObject({
+      status: 'ready',
+      goalId: firstBody.goalId,
+      weekStart: firstBody.weekStart,
+      attempts: 2,
+    });
+    expect(retriedBody.weeklyPlanGeneration.plan.actions).toHaveLength(1);
+    expect(proposeWeeklyPlan).toHaveBeenCalledTimes(2);
     expect((await (await listGoals()).json()).goals).toHaveLength(1);
   });
 

@@ -1,4 +1,4 @@
-import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -6,9 +6,9 @@ import { join } from 'node:path';
 import { POST as createDraft } from '../app/api/v2/goal-drafts/route';
 import { POST as confirmDraft } from '../app/api/v2/goal-drafts/[id]/confirm/route';
 import { POST as retryGeneration } from '../app/api/v2/goals/[id]/weekly-plans/route';
-import { GET as getWeeklyPlan } from '../app/api/v2/weekly-plans/[id]/route';
-import { POST as editWeeklyPlan } from '../app/api/v2/weekly-plans/[id]/messages/route';
-import { POST as confirmWeeklyPlan } from '../app/api/v2/weekly-plans/[id]/confirm/route';
+import { GET as getWeeklyPlan } from '../app/api/v2/weekly-plans/[weekStart]/route';
+import { POST as editWeeklyPlan } from '../app/api/v2/weekly-plans/[weekStart]/draft/messages/route';
+import { POST as confirmWeeklyPlan } from '../app/api/v2/weekly-plans/[weekStart]/draft/confirm/route';
 
 const { proposeGoalDraft, proposeWeeklyPlan } = vi.hoisted(() => ({
   proposeGoalDraft: vi.fn(),
@@ -19,6 +19,7 @@ vi.mock('../lib/weekly-plan-agent', () => ({ proposeWeeklyPlan }));
 
 const directory = mkdtempSync(join(tmpdir(), 'buildyourself-v2-weekly-plans-'));
 const params = (id: string) => ({ params: Promise.resolve({ id }) });
+const weekParams = (weekStart: string) => ({ params: Promise.resolve({ weekStart }) });
 const proposal = {
   title: '提升英语表达能力',
   description: '能够独立完成英文项目介绍。',
@@ -28,6 +29,8 @@ const proposal = {
 };
 
 beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date('2026-11-24T04:00:00.000Z'));
   process.env.BUILDYOURSELF_DB = join(directory, `${randomUUID()}.sqlite`);
   proposeGoalDraft.mockClear();
   proposeWeeklyPlan.mockClear();
@@ -46,6 +49,7 @@ beforeEach(() => {
       }],
   }));
 });
+afterEach(() => vi.useRealTimers());
 afterAll(() => rmSync(directory, { recursive: true, force: true }));
 
 async function enableGoal() {
@@ -59,48 +63,126 @@ async function enableGoal() {
 }
 
 describe('v0.2 首周规划 HTTP API', () => {
-  it('启用目标后生成可回读草稿，自然语言调整产生版本，确认新版本后保留旧安排历史', async () => {
+  it('启用目标后生成可按周回读的草稿（含 actionId、日期和目标属性），确认前不改变生效规划', async () => {
     const enabled = await enableGoal();
-    const { goal, weeklyPlanGeneration } = await enabled.json();
+    const { goal, goalId, weekStart, weeklyPlanGeneration } = await enabled.json();
     expect(enabled.status).toBe(201);
+    expect(goalId).toBe(goal.id);
+    expect(weekStart).toBe('2026-11-23');
     expect(weeklyPlanGeneration.status).toBe('ready');
     expect(proposeWeeklyPlan).toHaveBeenCalledOnce();
     const first = weeklyPlanGeneration.plan;
-    expect(first).toMatchObject({ revision: 1, status: 'draft' });
+    expect(first).toMatchObject({ revision: 1, status: 'draft', weekStart: '2026-11-23' });
     expect(first.actions[0]).toMatchObject({
-      title: '准备一段英文项目介绍', goalIds: [goal.id], attributeIds: [goal.attributes[0].id],
+      actionId: first.actions[0].id,
+      title: '准备一段英文项目介绍',
+      date: '2026-11-23',
+      scheduledDate: '2026-11-23',
+      goalIds: [goal.id],
+      attributeIds: [goal.attributes[0].id],
+      goals: [{
+        id: goal.id,
+        title: goal.title,
+        attributes: [{ id: goal.attributes[0].id, name: goal.attributes[0].name }],
+      }],
     });
     expect(first.actions[0].id).toBeTypeOf('string');
 
-    const firstConfirmed = await confirmWeeklyPlan(new Request(`http://localhost/api/v2/weekly-plans/${first.id}/confirm`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ revision: first.revision }),
-    }), params(first.id));
-    expect(firstConfirmed.status).toBe(200);
+    const initialRead = await (await getWeeklyPlan(new Request('http://localhost/api/v2/weekly-plans/2026-11-23'), weekParams('2026-11-23'))).json();
+    expect(initialRead.activePlan).toBeNull();
+    expect(initialRead.activeRevision).toBeNull();
+    expect(initialRead.draft).toMatchObject({ revision: 1, status: 'draft' });
+    expect(initialRead.draft.actions[0]).toMatchObject({
+      actionId: first.actions[0].id,
+      scheduledDate: '2026-11-23',
+      goals: [{ id: goal.id, title: goal.title, attributes: [{ id: goal.attributes[0].id, name: goal.attributes[0].name }] }],
+    });
+    expect(initialRead.generation).toMatchObject({
+      status: 'ready',
+      weekStart: '2026-11-23',
+      goals: [expect.objectContaining({ goalId: goal.id, status: 'ready' })],
+    });
 
-    const edited = await editWeeklyPlan(new Request(`http://localhost/api/v2/weekly-plans/${first.id}/messages`, {
+    const firstConfirmed = await confirmWeeklyPlan(new Request('http://localhost/api/v2/weekly-plans/2026-11-23/draft/confirm', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ revision: first.revision }),
+    }), weekParams('2026-11-23'));
+    expect(firstConfirmed.status).toBe(200);
+    expect((await firstConfirmed.json()).draft).toBeNull();
+
+    const edited = await editWeeklyPlan(new Request('http://localhost/api/v2/weekly-plans/2026-11-23/draft/messages', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ revision: first.revision, message: '把行动改到周三' }),
-    }), params(first.id));
-    const { plan: second } = await edited.json();
+    }), weekParams('2026-11-23'));
+    const { plan: second, draft: secondDraft } = await edited.json();
     expect(edited.status).toBe(200);
     expect(second.revision).toBe(2);
-    expect(second.actions[0]).toMatchObject({ id: first.actions[0].id, date: '2026-11-25' });
+    expect(secondDraft.revision).toBe(2);
+    expect(second.actions[0]).toMatchObject({ id: first.actions[0].id, actionId: first.actions[0].id, date: '2026-11-25', scheduledDate: '2026-11-25' });
     expect(second.userMessage).toBe('把行动改到周三');
-    const beforeSwitch = await getWeeklyPlan(new Request('http://localhost'), params(first.id));
-    expect((await beforeSwitch.json()).activePlan.actions[0]).toMatchObject({ id: first.actions[0].id, date: first.actions[0].date });
+    const beforeSwitch = await (await getWeeklyPlan(new Request('http://localhost/api/v2/weekly-plans/2026-11-23'), weekParams('2026-11-23'))).json();
+    expect(beforeSwitch.activePlan.actions[0]).toMatchObject({ id: first.actions[0].id, date: first.actions[0].date });
+    expect(beforeSwitch.draft.actions[0]).toMatchObject({ id: first.actions[0].id, date: '2026-11-25' });
 
-    const confirmed = await confirmWeeklyPlan(new Request(`http://localhost/api/v2/weekly-plans/${first.id}/confirm`, {
+    const staleConfirm = await confirmWeeklyPlan(new Request('http://localhost/api/v2/weekly-plans/2026-11-23/draft/confirm', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ revision: first.revision }),
+    }), weekParams('2026-11-23'));
+    expect(staleConfirm.status).toBe(409);
+
+    const confirmed = await confirmWeeklyPlan(new Request('http://localhost/api/v2/weekly-plans/2026-11-23/draft/confirm', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ revision: second.revision }),
-    }), params(first.id));
+    }), weekParams('2026-11-23'));
     expect(confirmed.status).toBe(200);
     const { plan } = await confirmed.json();
     expect(plan).toMatchObject({ activeRevision: 2, revision: 2, status: 'confirmed' });
 
-    const reopened = await getWeeklyPlan(new Request('http://localhost'), params(first.id));
-    const { plan: saved, versions } = await reopened.json();
+    const reopened = await getWeeklyPlan(new Request('http://localhost/api/v2/weekly-plans/2026-11-23'), weekParams('2026-11-23'));
+    const { plan: saved, draft: reopenedDraft, activePlan, versions } = await reopened.json();
     expect(saved).toMatchObject({ activeRevision: 2 });
+    expect(reopenedDraft).toBeNull();
+    expect(activePlan).toMatchObject({ revision: 2, status: 'confirmed' });
     expect(versions.map((version: { revision: number }) => version.revision)).toEqual([1, 2]);
     expect(versions[0].actions[0]).toMatchObject({ id: first.actions[0].id, date: first.actions[0].date });
+  });
+
+  it('校验 weekStart 格式及不存在规划时的 404/200 语义', async () => {
+    const invalidGet = await getWeeklyPlan(new Request('http://localhost/api/v2/weekly-plans/2026-11-24'), weekParams('2026-11-24'));
+    expect(invalidGet.status).toBe(400);
+
+    const invalidEdit = await editWeeklyPlan(new Request('http://localhost/api/v2/weekly-plans/2026-11-24/draft/messages', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ revision: 1, message: '调整安排' }),
+    }), weekParams('2026-11-24'));
+    expect(invalidEdit.status).toBe(400);
+
+    const invalidConfirm = await confirmWeeklyPlan(new Request('http://localhost/api/v2/weekly-plans/2026-11-24/draft/confirm', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ revision: 1 }),
+    }), weekParams('2026-11-24'));
+    expect(invalidConfirm.status).toBe(400);
+
+    const emptyWeek = await getWeeklyPlan(new Request('http://localhost/api/v2/weekly-plans/2026-11-23'), weekParams('2026-11-23'));
+    expect(emptyWeek.status).toBe(200);
+    expect(await emptyWeek.json()).toMatchObject({
+      weekStart: '2026-11-23',
+      activePlan: null,
+      activeRevision: null,
+      draft: null,
+      plan: null,
+      versions: [],
+      generation: { status: 'not_started', weekStart: '2026-11-23', goals: [] },
+    });
+
+    const missingEdit = await editWeeklyPlan(new Request('http://localhost/api/v2/weekly-plans/2026-11-23/draft/messages', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ revision: 1, message: '调整安排' }),
+    }), weekParams('2026-11-23'));
+    expect(missingEdit.status).toBe(404);
+
+    const missingConfirm = await confirmWeeklyPlan(new Request('http://localhost/api/v2/weekly-plans/2026-11-23/draft/confirm', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ revision: 1 }),
+    }), weekParams('2026-11-23'));
+    expect(missingConfirm.status).toBe(404);
   });
 
   it('生成失败可读，并可在原目标上重试', async () => {
@@ -108,6 +190,15 @@ describe('v0.2 首周规划 HTTP API', () => {
     const enabled = await enableGoal();
     const { goal, weeklyPlanGeneration } = await enabled.json();
     expect(weeklyPlanGeneration).toMatchObject({ status: 'failed', error: expect.any(String) });
+
+    const failedRead = await (await getWeeklyPlan(new Request('http://localhost/api/v2/weekly-plans/2026-11-23'), weekParams('2026-11-23'))).json();
+    expect(failedRead.generation).toMatchObject({
+      status: 'failed',
+      weekStart: '2026-11-23',
+      goals: [expect.objectContaining({ goalId: goal.id, status: 'failed', attempts: 1 })],
+    });
+    expect(failedRead.draft).toBeNull();
+    expect(failedRead.activePlan).toBeNull();
 
     const retried = await retryGeneration(new Request(`http://localhost/api/v2/goals/${goal.id}/weekly-plans`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({}),
@@ -128,16 +219,16 @@ describe('v0.2 首周规划 HTTP API', () => {
         title: '无效跨目标关联', date: '2026-11-24', goalIds: [goal.id], attributeIds: ['not-an-attribute'],
       }],
     });
-    const invalid = await editWeeklyPlan(new Request(`http://localhost/api/v2/weekly-plans/${first.id}/messages`, {
+    const invalid = await editWeeklyPlan(new Request(`http://localhost/api/v2/weekly-plans/${first.weekStart}/draft/messages`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ revision: first.revision, message: '再改一下' }),
-    }), params(first.id));
+    }), weekParams(first.weekStart));
     expect(invalid.status).toBe(502);
 
-    const stale = await editWeeklyPlan(new Request(`http://localhost/api/v2/weekly-plans/${first.id}/messages`, {
+    const stale = await editWeeklyPlan(new Request(`http://localhost/api/v2/weekly-plans/${first.weekStart}/draft/messages`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ revision: first.revision + 1, message: '编辑过期版本' }),
-    }), params(first.id));
+    }), weekParams(first.weekStart));
     expect(stale.status).toBe(409);
   });
 
@@ -160,9 +251,9 @@ describe('v0.2 首周规划 HTTP API', () => {
     const firstResult = await firstEnabled.json();
     const firstGoal = firstResult.goal;
     const firstPlan = firstResult.weeklyPlanGeneration.plan;
-    const initialConfirmation = await confirmWeeklyPlan(new Request(`http://localhost/api/v2/weekly-plans/${firstPlan.id}/confirm`, {
+    const initialConfirmation = await confirmWeeklyPlan(new Request(`http://localhost/api/v2/weekly-plans/${firstPlan.weekStart}/draft/confirm`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ revision: firstPlan.revision }),
-    }), params(firstPlan.id));
+    }), weekParams(firstPlan.weekStart));
     expect((await initialConfirmation.json()).plan.activeRevision).toBe(1);
     const secondEnabled = await enableGoal();
     const secondResult = await secondEnabled.json();
@@ -174,11 +265,12 @@ describe('v0.2 首周规划 HTTP API', () => {
     expect(plan.actions[0].attributeIds).toEqual(expect.arrayContaining([
       firstGoal.attributes[0].id, secondGoal.attributes[0].id,
     ]));
-    const beforeConfirm = await getWeeklyPlan(new Request('http://localhost'), params(plan.id));
+    expect(plan.actions[0].goals.map((item: { id: string }) => item.id)).toEqual(expect.arrayContaining([firstGoal.id, secondGoal.id]));
+    const beforeConfirm = await getWeeklyPlan(new Request('http://localhost'), weekParams(plan.weekStart));
     expect((await beforeConfirm.json()).activePlan.revision).toBe(1);
-    const nextConfirmation = await confirmWeeklyPlan(new Request(`http://localhost/api/v2/weekly-plans/${plan.id}/confirm`, {
+    const nextConfirmation = await confirmWeeklyPlan(new Request(`http://localhost/api/v2/weekly-plans/${plan.weekStart}/draft/confirm`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ revision: plan.revision }),
-    }), params(plan.id));
+    }), weekParams(plan.weekStart));
     const { versions } = await nextConfirmation.json();
     expect(versions.find((item: { revision: number }) => item.revision === 1).status).toBe('superseded');
   });
@@ -195,9 +287,9 @@ describe('v0.2 首周规划 HTTP API', () => {
     const firstResult = await firstEnabled.json();
     const firstGoal = firstResult.goal;
     const firstPlan = firstResult.weeklyPlanGeneration.plan;
-    const confirmed = await confirmWeeklyPlan(new Request(`http://localhost/api/v2/weekly-plans/${firstPlan.id}/confirm`, {
+    const confirmed = await confirmWeeklyPlan(new Request(`http://localhost/api/v2/weekly-plans/${firstPlan.weekStart}/draft/confirm`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ revision: firstPlan.revision }),
-    }), params(firstPlan.id));
+    }), weekParams(firstPlan.weekStart));
     expect(confirmed.status).toBe(200);
 
     proposeWeeklyPlan.mockImplementationOnce(async ({ goals, weekStart }: {
@@ -215,18 +307,18 @@ describe('v0.2 首周规划 HTTP API', () => {
 
     expect(secondPlan.actions).toHaveLength(2);
     expect(secondPlan.actions.map((action: { id: string }) => action.id)).toContain(firstPlan.actions[0].id);
-    const beforeSwitch = await getWeeklyPlan(new Request('http://localhost'), params(firstPlan.id));
+    const beforeSwitch = await getWeeklyPlan(new Request('http://localhost'), weekParams(firstPlan.weekStart));
     expect((await beforeSwitch.json()).activePlan).toMatchObject({ revision: firstPlan.revision, actions: firstPlan.actions });
   });
 
-  it('Agent 未为新目标提出行动时标记失败，使用同一目标重试后才生成新版本', async () => {
+  it('Agent 未为新目标提出行动时标记失败，按周读取暴露混合生成状态且不影响旧生效版本，重试后才生成新版本', async () => {
     const firstEnabled = await enableGoal();
     const firstResult = await firstEnabled.json();
     const firstGoal = firstResult.goal;
     const firstPlan = firstResult.weeklyPlanGeneration.plan;
-    const initialConfirmation = await confirmWeeklyPlan(new Request(`http://localhost/api/v2/weekly-plans/${firstPlan.id}/confirm`, {
+    const initialConfirmation = await confirmWeeklyPlan(new Request(`http://localhost/api/v2/weekly-plans/${firstPlan.weekStart}/draft/confirm`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ revision: firstPlan.revision }),
-    }), params(firstPlan.id));
+    }), weekParams(firstPlan.weekStart));
     expect(initialConfirmation.status).toBe(200);
 
     proposeWeeklyPlan.mockImplementationOnce(async ({ goals }: { goals: Array<{ id: string }> }) => {
@@ -241,8 +333,14 @@ describe('v0.2 首周规划 HTTP API', () => {
     const secondGoal = secondResult.goal;
     expect(secondResult.weeklyPlanGeneration.status).toBe('failed');
     expect(secondResult.weeklyPlanGeneration.error).toContain('新启用目标及其属性');
-    const beforeRetry = await getWeeklyPlan(new Request('http://localhost'), params(firstPlan.id));
-    expect((await beforeRetry.json()).activePlan.revision).toBe(1);
+    const beforeRetry = await (await getWeeklyPlan(new Request('http://localhost'), weekParams(firstPlan.weekStart))).json();
+    expect(beforeRetry.activePlan.revision).toBe(1);
+    expect(beforeRetry.draft).toBeNull();
+    expect(beforeRetry.generation.status).toBe('failed');
+    expect(beforeRetry.generation.goals).toEqual(expect.arrayContaining([
+      expect.objectContaining({ goalId: firstGoal.id, status: 'ready' }),
+      expect.objectContaining({ goalId: secondGoal.id, status: 'failed' }),
+    ]));
 
     proposeWeeklyPlan.mockImplementationOnce(async ({ goals, weekStart }: {
       goals: Array<{ id: string; attributes: Array<{ id: string }> }>; weekStart: string;
@@ -330,12 +428,12 @@ describe('v0.2 首周规划 HTTP API', () => {
       .mockImplementationOnce(async ({ currentPlan }: { currentPlan: { actions: typeof first.actions } }) => ({
         reply: '较新的调整已生成。', actions: currentPlan.actions.map((action: typeof first.actions[number]) => ({ ...action, operation: 'update' as const, date: '2026-11-26' })),
       }));
-    const request = (message: string) => new Request(`http://localhost/api/v2/weekly-plans/${first.id}/messages`, {
+    const request = (message: string) => new Request(`http://localhost/api/v2/weekly-plans/${first.weekStart}/draft/messages`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ revision: first.revision, message }),
     });
-    const earlier = editWeeklyPlan(request('较早发出的请求'), params(first.id));
-    const laterResponse = await editWeeklyPlan(request('较晚发出的请求'), params(first.id));
+    const earlier = editWeeklyPlan(request('较早发出的请求'), weekParams(first.weekStart));
+    const laterResponse = await editWeeklyPlan(request('较晚发出的请求'), weekParams(first.weekStart));
     const later = await laterResponse.json();
     releaseFirst({ reply: '旧调整返回。', actions: first.actions.map((action: typeof first.actions[number]) => ({ ...action, operation: 'update' as const, date: '2026-11-24' })) });
     const earlierResponse = await earlier;
@@ -343,7 +441,7 @@ describe('v0.2 首周规划 HTTP API', () => {
     expect(laterResponse.status).toBe(200);
     expect(later.plan.revision).toBe(2);
     expect(earlierResponse.status).toBe(409);
-    const saved = await getWeeklyPlan(new Request('http://localhost'), params(first.id));
+    const saved = await getWeeklyPlan(new Request('http://localhost'), weekParams(first.weekStart));
     expect((await saved.json()).plan.actions[0].date).toBe('2026-11-26');
   });
 
@@ -364,7 +462,7 @@ describe('v0.2 首周规划 HTTP API', () => {
     const later = await retryGeneration(request(), params(goal.id));
     releaseFirst({ reply: '旧规划返回。', actions: first.actions.map((action: typeof first.actions[number]) => ({ ...action, operation: 'update' as const, date: '2026-11-24' })) });
     const earlierResponse = await earlier;
-    const latest = await getWeeklyPlan(new Request('http://localhost'), params(first.id));
+    const latest = await getWeeklyPlan(new Request('http://localhost'), weekParams(first.weekStart));
 
     expect(later.status).toBe(200);
     expect(earlierResponse.status).toBe(409);
@@ -387,22 +485,22 @@ describe('v0.2 首周规划 HTTP API', () => {
       ...action, operation: 'update' as const, id: `temporary-${index}`, date: '2026-11-24',
     })) });
 
-    const response = await editWeeklyPlan(new Request(`http://localhost/api/v2/weekly-plans/${first.id}/messages`, {
+    const response = await editWeeklyPlan(new Request(`http://localhost/api/v2/weekly-plans/${first.weekStart}/draft/messages`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ revision: first.revision, message: '调整两次练习日期' }),
-    }), params(first.id));
+    }), weekParams(first.weekStart));
     expect(response.status).toBe(502);
 
     proposeWeeklyPlan.mockResolvedValueOnce({ reply: '已改名。', actions: [{
       operation: 'update', id: undefined, title: '改名后的练习', description: '修改旧行动。', date: '2026-11-24',
       goalIds: first.actions[0].goalIds, attributeIds: first.actions[0].attributeIds,
     }] });
-    const missingId = await editWeeklyPlan(new Request(`http://localhost/api/v2/weekly-plans/${first.id}/messages`, {
+    const missingId = await editWeeklyPlan(new Request(`http://localhost/api/v2/weekly-plans/${first.weekStart}/draft/messages`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ revision: first.revision, message: '修改行动名称' }),
-    }), params(first.id));
+    }), weekParams(first.weekStart));
     expect(missingId.status).toBe(502);
-    const reopened = await getWeeklyPlan(new Request('http://localhost'), params(first.id));
+    const reopened = await getWeeklyPlan(new Request('http://localhost'), weekParams(first.weekStart));
     expect((await reopened.json()).plan.revision).toBe(first.revision);
   });
 
@@ -422,15 +520,15 @@ describe('v0.2 首周规划 HTTP API', () => {
       ...changed, operation: 'update' as const, date: '2026-11-25',
     }] });
 
-    const response = await editWeeklyPlan(new Request(`http://localhost/api/v2/weekly-plans/${first.id}/messages`, {
+    const response = await editWeeklyPlan(new Request(`http://localhost/api/v2/weekly-plans/${first.weekStart}/draft/messages`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ revision: first.revision, message: '把练习英文介绍改到周三' }),
-    }), params(first.id));
+    }), weekParams(first.weekStart));
     const revised = (await response.json()).plan;
 
     expect(response.status).toBe(200);
     expect(revised.actions).toHaveLength(2);
-    expect(revised.actions).toContainEqual({ ...changed, date: '2026-11-25' });
+    expect(revised.actions).toContainEqual({ ...changed, date: '2026-11-25', scheduledDate: '2026-11-25' });
     expect(revised.actions).toContainEqual(omitted);
   });
 
@@ -439,10 +537,10 @@ describe('v0.2 首周规划 HTTP API', () => {
     const first = (await enabled.json()).weeklyPlanGeneration.plan;
     proposeWeeklyPlan.mockResolvedValueOnce({ reply: '当前安排已经符合要求。', actions: [] });
 
-    const response = await editWeeklyPlan(new Request(`http://localhost/api/v2/weekly-plans/${first.id}/messages`, {
+    const response = await editWeeklyPlan(new Request(`http://localhost/api/v2/weekly-plans/${first.weekStart}/draft/messages`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ revision: first.revision, message: '确认一下现在的安排，无需改变' }),
-    }), params(first.id));
+    }), weekParams(first.weekStart));
     const revised = (await response.json()).plan;
 
     expect(response.status).toBe(200);
@@ -466,10 +564,10 @@ describe('v0.2 首周规划 HTTP API', () => {
       { ...original, operation: 'add' as const, id: undefined, description: '新增行动。', date: '2026-11-26' },
     ] });
 
-    const response = await editWeeklyPlan(new Request(`http://localhost/api/v2/weekly-plans/${first.id}/messages`, {
+    const response = await editWeeklyPlan(new Request(`http://localhost/api/v2/weekly-plans/${first.weekStart}/draft/messages`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ revision: first.revision, message: '再加一次同名练习' }),
-    }), params(first.id));
+    }), weekParams(first.weekStart));
     const revised = (await response.json()).plan;
 
     expect(response.status).toBe(200);

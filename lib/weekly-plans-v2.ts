@@ -26,6 +26,31 @@ export type WeeklyPlanGeneration = {
   updatedAt: string | null;
 };
 
+export type WeeklyPlanGoalSummary = {
+  id: string;
+  title: string;
+  attributes: Array<{ id: string; name: string }>;
+};
+
+export type EnrichedWeeklyPlanAction = WeeklyPlanAction & {
+  actionId: string;
+  scheduledDate: string;
+  goals: WeeklyPlanGoalSummary[];
+};
+
+export type V2WeeklyPlanView = Omit<V2WeeklyPlan, 'actions'> & {
+  actions: EnrichedWeeklyPlanAction[];
+};
+
+export type WeeklyPlanWeekGeneration = {
+  status: WeeklyPlanGeneration['status'];
+  weekStart: string;
+  error: string | null;
+  planId: string | null;
+  updatedAt: string | null;
+  goals: WeeklyPlanGeneration[];
+};
+
 export type ConfirmedPlannedAction = WeeklyPlanAction & { weekStarts: string[] };
 
 function ensureSchema(database: DatabaseSync) {
@@ -120,6 +145,82 @@ export function getWeeklyPlanGeneration(goalId: string, weekStart = currentWeekS
   return withDatabase(database => readGeneration(database, goalId, weekStart));
 }
 
+function loadGoalLookup(database: DatabaseSync): Map<string, WeeklyPlanGoalSummary> {
+  const hasGoals = database.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='v2_goals'").get();
+  if (!hasGoals) return new Map();
+  const goalRows = database.prepare('SELECT id, title FROM v2_goals').all() as Array<{ id: string; title: string }>;
+  const attrRows = database.prepare('SELECT id, goal_id, name FROM v2_goal_attributes ORDER BY rowid').all() as Array<{
+    id: string;
+    goal_id: string;
+    name: string;
+  }>;
+  const attributesByGoal = new Map<string, Array<{ id: string; name: string }>>();
+  for (const attr of attrRows) {
+    const list = attributesByGoal.get(attr.goal_id) ?? [];
+    list.push({ id: attr.id, name: attr.name });
+    attributesByGoal.set(attr.goal_id, list);
+  }
+  return new Map(goalRows.map(goal => [goal.id, {
+    id: goal.id,
+    title: goal.title,
+    attributes: attributesByGoal.get(goal.id) ?? [],
+  }]));
+}
+
+function enrichPlan(plan: V2WeeklyPlan, goalsById: Map<string, WeeklyPlanGoalSummary>): V2WeeklyPlanView {
+  return {
+    ...plan,
+    actions: plan.actions.map(action => ({
+      ...action,
+      actionId: action.id,
+      scheduledDate: action.date,
+      goals: action.goalIds
+        .filter(goalId => goalsById.has(goalId))
+        .map(goalId => {
+          const goal = goalsById.get(goalId)!;
+          return {
+            id: goal.id,
+            title: goal.title,
+            attributes: goal.attributes.filter(attribute => action.attributeIds.includes(attribute.id)),
+          };
+        }),
+    })),
+  };
+}
+
+function readWeekGeneration(database: DatabaseSync, weekStart: string, planId: string | null): WeeklyPlanWeekGeneration {
+  const rows = database.prepare(
+    'SELECT * FROM v2_weekly_plan_generation WHERE week_start=? ORDER BY updated_at DESC, goal_id ASC',
+  ).all(weekStart) as Array<Record<string, unknown>>;
+  const goals: WeeklyPlanGeneration[] = rows.map(row => ({
+    status: row.status as WeeklyPlanGeneration['status'],
+    goalId: String(row.goal_id),
+    weekStart,
+    attempts: Number(row.attempts),
+    error: row.error === null ? null : String(row.error),
+    planId: row.plan_id === null ? null : String(row.plan_id),
+    updatedAt: String(row.updated_at),
+  }));
+  let status: WeeklyPlanGeneration['status'] = 'not_started';
+  let error: string | null = null;
+  if (goals.some(item => item.status === 'generating')) {
+    status = 'generating';
+  } else if (goals.some(item => item.status === 'failed')) {
+    status = 'failed';
+    error = goals.find(item => item.status === 'failed' && item.error)?.error ?? null;
+  } else if (goals.length > 0) {
+    status = 'ready';
+  }
+  return {
+    status,
+    weekStart,
+    error,
+    planId: planId ?? goals[0]?.planId ?? null,
+    updatedAt: goals[0]?.updatedAt ?? null,
+    goals,
+  };
+}
+
 function mapPlan(database: DatabaseSync, row: Record<string, unknown>, revision: number): V2WeeklyPlan {
   const version = database.prepare('SELECT * FROM v2_weekly_plan_versions WHERE plan_id=? AND revision=?').get(String(row.id), revision) as Record<string, unknown> | undefined;
   if (!version) throw new GoalDraftError('找不到每周规划版本', 404);
@@ -147,13 +248,60 @@ export function getWeeklyPlan(id: string) {
   });
 }
 
+export function getLatestWeeklyPlanForWeek(weekStart: string): V2WeeklyPlan | null {
+  assertWeekStart(weekStart);
+  return withDatabase(database => {
+    const row = database.prepare('SELECT * FROM v2_weekly_plans WHERE week_start=? AND current_revision > 0').get(weekStart) as Record<string, unknown> | undefined;
+    return row ? mapPlan(database, row, Number(row.current_revision)) : null;
+  });
+}
+
+function getEnrichedWeeklyPlanFromDatabase(database: DatabaseSync, id: string) {
+  const raw = getWeeklyPlanFromDatabase(database, id);
+  const goalsById = loadGoalLookup(database);
+  const plan = raw.plan ? enrichPlan(raw.plan, goalsById) : null;
+  const activePlan = raw.activePlan ? enrichPlan(raw.activePlan, goalsById) : null;
+  const draft = plan && plan.status === 'draft' ? plan : null;
+  const versions = raw.versions.map(version => enrichPlan(version, goalsById));
+  return { plan, draft, activePlan, activeRevision: raw.activeRevision, versions };
+}
+
+export function getWeeklyPlanByWeekStart(weekStart: string) {
+  assertWeekStart(weekStart);
+  return withDatabase(database => {
+    const row = database.prepare('SELECT id FROM v2_weekly_plans WHERE week_start=?').get(weekStart) as { id: string } | undefined;
+    const generation = readWeekGeneration(database, weekStart, row?.id ?? null);
+    if (!row) {
+      return {
+        weekStart,
+        plan: null,
+        draft: null,
+        activePlan: null,
+        activeRevision: null,
+        versions: [],
+        generation,
+      };
+    }
+    return {
+      weekStart,
+      ...getEnrichedWeeklyPlanFromDatabase(database, row.id),
+      generation,
+    };
+  });
+}
+
 export function getWeeklyPlanForGoal(goalId: string, weekStart = currentWeekStart()) {
   assertWeekStart(weekStart);
   getEnabledGoal(goalId);
   return withDatabase(database => {
     const generation = readGeneration(database, goalId, weekStart);
     const row = database.prepare('SELECT id FROM v2_weekly_plans WHERE week_start=?').get(weekStart) as { id: string } | undefined;
-    return { generation, ...(row ? { ...getWeeklyPlanFromDatabase(database, row.id) } : { plan: null, activePlan: null, activeRevision: null, versions: [] }) };
+    return {
+      generation,
+      ...(row
+        ? getEnrichedWeeklyPlanFromDatabase(database, row.id)
+        : { plan: null, draft: null, activePlan: null, activeRevision: null, versions: [] }),
+    };
   });
 }
 
@@ -405,7 +553,7 @@ export async function generateWeeklyPlanForGoal(goalId: string, weekStart = curr
         database.prepare("UPDATE v2_weekly_plan_generation SET status='ready',error=NULL,plan_id=?,updated_at=? WHERE goal_id=? AND week_start=? AND request_id=?")
           .run(start.planId, now, goalId, weekStart, requestId);
         const latest = database.prepare('SELECT * FROM v2_weekly_plans WHERE id=?').get(start.planId) as Record<string, unknown>;
-        const plan = mapPlan(database, latest, nextRevision);
+        const plan = enrichPlan(mapPlan(database, latest, nextRevision), loadGoalLookup(database));
         database.exec('COMMIT');
         return { generation: readGeneration(database, goalId, weekStart), plan };
       } catch (error) {
@@ -422,6 +570,18 @@ export async function generateWeeklyPlanForGoal(goalId: string, weekStart = curr
   }
 }
 
+function findPlanIdByWeekStart(weekStart: string): string {
+  assertWeekStart(weekStart);
+  return withDatabase(database => {
+    const row = database.prepare('SELECT id, current_revision FROM v2_weekly_plans WHERE week_start=?').get(weekStart) as {
+      id: string;
+      current_revision: number;
+    } | undefined;
+    if (!row || Number(row.current_revision) === 0) throw new GoalDraftError('找不到每周规划', 404);
+    return row.id;
+  });
+}
+
 export async function editWeeklyPlan(id: string, revisionValue: unknown, messageValue: unknown) {
   if (!Number.isInteger(revisionValue) || Number(revisionValue) < 1) throw new GoalDraftError('请提供当前规划版本。', 400);
   const revision = Number(revisionValue);
@@ -429,7 +589,7 @@ export async function editWeeklyPlan(id: string, revisionValue: unknown, message
   const message = messageValue.trim();
   const initial = withDatabase(database => {
     const row = database.prepare('SELECT * FROM v2_weekly_plans WHERE id=?').get(id) as Record<string, unknown> | undefined;
-    if (!row) throw new GoalDraftError('找不到每周规划', 404);
+    if (!row || Number(row.current_revision) === 0) throw new GoalDraftError('找不到每周规划', 404);
     if (Number(row.current_revision) !== revision) throw new GoalDraftError('规划已有新版本，请刷新后继续。', 409);
     const current = JSON.parse(String((database.prepare('SELECT actions_json FROM v2_weekly_plan_versions WHERE plan_id=? AND revision=?').get(id, revision) as { actions_json: string }).actions_json)) as WeeklyPlanAction[];
     const goalIds = JSON.parse(String((database.prepare('SELECT goal_ids_json FROM v2_weekly_plan_versions WHERE plan_id=? AND revision=?').get(id, revision) as { goal_ids_json: string }).goal_ids_json)) as string[];
@@ -467,6 +627,26 @@ export async function editWeeklyPlan(id: string, revisionValue: unknown, message
   });
 }
 
+export async function editWeeklyPlanByWeekStart(weekStart: string, revisionValue: unknown, messageValue: unknown) {
+  assertWeekStart(weekStart);
+  if (!Number.isInteger(revisionValue) || Number(revisionValue) < 1) throw new GoalDraftError('请提供当前规划版本。', 400);
+  if (typeof messageValue !== 'string' || !messageValue.trim()) throw new GoalDraftError('请输入规划调整意见。', 400);
+  const id = findPlanIdByWeekStart(weekStart);
+  const result = await editWeeklyPlan(id, revisionValue, messageValue);
+  return withDatabase(database => {
+    const goalsById = loadGoalLookup(database);
+    const enrichedPlan = enrichPlan(result.plan, goalsById);
+    const generation = readWeekGeneration(database, weekStart, id);
+    return {
+      weekStart,
+      plan: enrichedPlan,
+      draft: enrichedPlan,
+      reply: result.reply,
+      generation,
+    };
+  });
+}
+
 export function confirmWeeklyPlan(id: string, revisionValue: unknown) {
   if (!Number.isInteger(revisionValue) || Number(revisionValue) < 1) throw new GoalDraftError('请提供要确认的规划版本。', 400);
   const revision = Number(revisionValue);
@@ -474,7 +654,7 @@ export function confirmWeeklyPlan(id: string, revisionValue: unknown) {
     database.exec('BEGIN IMMEDIATE');
     try {
       const row = database.prepare('SELECT * FROM v2_weekly_plans WHERE id=?').get(id) as Record<string, unknown> | undefined;
-      if (!row) throw new GoalDraftError('找不到每周规划', 404);
+      if (!row || Number(row.current_revision) === 0) throw new GoalDraftError('找不到每周规划', 404);
       if (Number(row.current_revision) !== revision) throw new GoalDraftError('规划已有新版本，请刷新后再确认。', 409);
       const version = database.prepare('SELECT status,goal_ids_json FROM v2_weekly_plan_versions WHERE plan_id=? AND revision=?').get(id, revision) as { status: string; goal_ids_json: string } | undefined;
       if (!version) throw new GoalDraftError('找不到待确认的规划版本', 404);
@@ -502,6 +682,29 @@ export function confirmWeeklyPlan(id: string, revisionValue: unknown) {
       database.exec('ROLLBACK');
       throw error;
     }
+  });
+}
+
+export function confirmWeeklyPlanByWeekStart(weekStart: string, revisionValue: unknown) {
+  assertWeekStart(weekStart);
+  if (!Number.isInteger(revisionValue) || Number(revisionValue) < 1) throw new GoalDraftError('请提供要确认的规划版本。', 400);
+  const id = findPlanIdByWeekStart(weekStart);
+  const result = confirmWeeklyPlan(id, revisionValue);
+  return withDatabase(database => {
+    const goalsById = loadGoalLookup(database);
+    const plan = enrichPlan(result.plan, goalsById);
+    const activePlan = result.activePlan ? enrichPlan(result.activePlan, goalsById) : null;
+    const versions = result.versions.map(version => enrichPlan(version, goalsById));
+    const generation = readWeekGeneration(database, weekStart, id);
+    return {
+      weekStart,
+      plan,
+      draft: null,
+      activePlan,
+      activeRevision: result.activeRevision,
+      versions,
+      generation,
+    };
   });
 }
 

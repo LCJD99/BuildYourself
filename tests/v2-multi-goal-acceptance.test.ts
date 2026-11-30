@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { POST as createGoalDraft } from '../app/api/v2/goal-drafts/route';
 import { POST as confirmGoalDraft } from '../app/api/v2/goal-drafts/[id]/confirm/route';
-import { POST as confirmWeeklyPlan } from '../app/api/v2/weekly-plans/[id]/confirm/route';
+import { POST as confirmWeeklyPlan } from '../app/api/v2/weekly-plans/[weekStart]/draft/confirm/route';
 import { GET as getCalendarMonth } from '../app/api/v2/calendar/months/[month]/route';
 import { GET as getCalendarDay } from '../app/api/v2/calendar/days/[date]/route';
 import { POST as submitActionFeedback } from '../app/api/v2/action-feedback/route';
@@ -14,7 +14,7 @@ import { POST as createWeeklyReview } from '../app/api/v2/weekly-reviews/route';
 import { GET as getWeeklyReview } from '../app/api/v2/weekly-reviews/[weekStart]/route';
 import { POST as editWeeklyReview } from '../app/api/v2/weekly-reviews/[weekStart]/messages/route';
 import { POST as confirmWeeklyReview } from '../app/api/v2/weekly-reviews/[weekStart]/confirm/route';
-import { GET as getWeeklyPlan } from '../app/api/v2/weekly-plans/[id]/route';
+import { GET as getWeeklyPlan } from '../app/api/v2/weekly-plans/[weekStart]/route';
 import { GET as getGoal } from '../app/api/v2/goals/[id]/route';
 import { GET as getAttributeContributions } from '../app/api/v2/goals/[id]/attributes/[attributeId]/contributions/route';
 
@@ -74,10 +74,10 @@ async function enableGoal() {
   }), params({ id: draft.id }));
 }
 
-async function confirmPlan(plan: { id: string; revision: number }) {
-  return confirmWeeklyPlan(new Request(`http://localhost/api/v2/weekly-plans/${plan.id}/confirm`, {
+async function confirmPlan(plan: { weekStart: string; revision: number }) {
+  return confirmWeeklyPlan(new Request(`http://localhost/api/v2/weekly-plans/${plan.weekStart}/draft/confirm`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ revision: plan.revision }),
-  }), params({ id: plan.id }));
+  }), params({ weekStart: plan.weekStart }));
 }
 
 describe('v0.2 多目标与跨周闭环验收（HTTP，Agent 受控）', () => {
@@ -193,7 +193,7 @@ describe('v0.2 多目标与跨周闭环验收（HTTP，Agent 受控）', () => {
     // A fresh HTTP read has no access to the previous in-memory conversation state.
     const reopenedReview = await getWeeklyReview(new Request('http://localhost/api/v2/weekly-reviews/2026-11-23'), params({ weekStart: '2026-11-23' }));
     expect((await reopenedReview.json()).review).toMatchObject({ weekFeedback: '共享计划有帮助。', nextWeekFeedback: '下周保持节奏。' });
-    const reopenedPlan = await getWeeklyPlan(new Request('http://localhost'), params({ id: sharedPlan.id }));
+    const reopenedPlan = await getWeeklyPlan(new Request('http://localhost'), params({ weekStart: sharedPlan.weekStart }));
     expect((await reopenedPlan.json()).activePlan).toMatchObject({
       status: 'confirmed', actions: [{ id: action.id, date: '2026-11-25' }],
     });

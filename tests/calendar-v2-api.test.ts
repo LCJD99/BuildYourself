@@ -5,8 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { POST as createDraft } from '../app/api/v2/goal-drafts/route';
 import { POST as confirmDraft } from '../app/api/v2/goal-drafts/[id]/confirm/route';
-import { POST as confirmWeeklyPlan } from '../app/api/v2/weekly-plans/[id]/confirm/route';
-import { POST as editWeeklyPlan } from '../app/api/v2/weekly-plans/[id]/messages/route';
+import { POST as confirmWeeklyPlan } from '../app/api/v2/weekly-plans/[weekStart]/draft/confirm/route';
+import { POST as editWeeklyPlan } from '../app/api/v2/weekly-plans/[weekStart]/draft/messages/route';
 import { POST as submitFeedback } from '../app/api/v2/action-feedback/route';
 import { GET as getCalendarMonth } from '../app/api/v2/calendar/months/[month]/route';
 import { GET as getCalendarDay } from '../app/api/v2/calendar/days/[date]/route';
@@ -79,13 +79,13 @@ async function enableGoal() {
   const enabled = await confirmDraft(new Request(`http://localhost/api/v2/goal-drafts/${draft.id}/confirm`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ revision: draft.revision }),
   }), params({ id: draft.id }));
-  return enabled.json() as Promise<{ goal: { id: string }; weeklyPlanGeneration: { plan: { id: string; revision: number; actions: Array<{ id: string }> } } }>;
+  return enabled.json() as Promise<{ goal: { id: string }; weeklyPlanGeneration: { plan: { id: string; weekStart: string; revision: number; actions: Array<{ id: string }> } } }>;
 }
 
-async function confirmPlan(id: string, revision: number) {
-  return confirmWeeklyPlan(new Request(`http://localhost/api/v2/weekly-plans/${id}/confirm`, {
+async function confirmPlan(weekStart: string, revision: number) {
+  return confirmWeeklyPlan(new Request(`http://localhost/api/v2/weekly-plans/${weekStart}/draft/confirm`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ revision }),
-  }), params({ id }));
+  }), params({ weekStart }));
 }
 
 describe('v0.2 月历与每日安排 HTTP API', () => {
@@ -98,7 +98,7 @@ describe('v0.2 月历与每日安排 HTTP API', () => {
     expect((await aprilDraft.json()).dates).toEqual([]);
     expect((await mayDraft.json()).dates).toEqual([]);
 
-    expect((await confirmPlan(draft.id, draft.revision)).status).toBe(200);
+    expect((await confirmPlan(draft.weekStart, draft.revision)).status).toBe(200);
     const april = await getCalendarMonth(new Request('http://localhost/api/v2/calendar/months/2026-04?timeZone=Asia%2FShanghai'), params({ month: '2026-04' }));
     const may = await getCalendarMonth(new Request('http://localhost/api/v2/calendar/months/2026-05?timeZone=Asia%2FShanghai'), params({ month: '2026-05' }));
     expect((await april.json()).dates).toEqual(['2026-04-30']);
@@ -109,16 +109,16 @@ describe('v0.2 月历与每日安排 HTTP API', () => {
     const emptyDay = await getCalendarDay(new Request('http://localhost/api/v2/calendar/days/2026-04-29?timeZone=Asia%2FShanghai'), params({ date: '2026-04-29' }));
     expect((await emptyDay.json()).actions).toEqual([]);
 
-    const edited = await editWeeklyPlan(new Request(`http://localhost/api/v2/weekly-plans/${draft.id}/messages`, {
+    const edited = await editWeeklyPlan(new Request(`http://localhost/api/v2/weekly-plans/${draft.weekStart}/draft/messages`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ revision: draft.revision, message: '把第一项改到周六' }),
-    }), params({ id: draft.id }));
+    }), params({ weekStart: draft.weekStart }));
     const { plan: revised } = await edited.json();
     const beforeConfirm = await getCalendarMonth(new Request('http://localhost/api/v2/calendar/months/2026-05?timeZone=Asia%2FShanghai'), params({ month: '2026-05' }));
     expect((await beforeConfirm.json()).dates).toEqual(['2026-05-01']);
     const notYetVisibleDay = await getCalendarDay(new Request('http://localhost/api/v2/calendar/days/2026-05-02?timeZone=Asia%2FShanghai'), params({ date: '2026-05-02' }));
     expect((await notYetVisibleDay.json()).actions).toEqual([]);
 
-    expect((await confirmPlan(draft.id, revised.revision)).status).toBe(200);
+    expect((await confirmPlan(draft.weekStart, revised.revision)).status).toBe(200);
     const afterConfirm = await getCalendarMonth(new Request('http://localhost/api/v2/calendar/months/2026-05?timeZone=Asia%2FShanghai'), params({ month: '2026-05' }));
     expect((await afterConfirm.json()).dates).toEqual(['2026-05-01', '2026-05-02']);
   });
@@ -127,7 +127,7 @@ describe('v0.2 月历与每日安排 HTTP API', () => {
     const first = await enableGoal();
     const second = await enableGoal();
     const plan = second.weeklyPlanGeneration.plan;
-    expect((await confirmPlan(plan.id, plan.revision)).status).toBe(200);
+    expect((await confirmPlan(plan.weekStart, plan.revision)).status).toBe(200);
 
     const day = await getCalendarDay(new Request('http://localhost/api/v2/calendar/days/2026-04-30?timeZone=Asia%2FShanghai'), params({ date: '2026-04-30' }));
     expect(day.status).toBe(200);
@@ -141,7 +141,7 @@ describe('v0.2 月历与每日安排 HTTP API', () => {
   it('提交行动反馈后，单日接口返回最新完成度', async () => {
     const { goal, weeklyPlanGeneration } = await enableGoal();
     const plan = weeklyPlanGeneration.plan;
-    expect((await confirmPlan(plan.id, plan.revision)).status).toBe(200);
+    expect((await confirmPlan(plan.weekStart, plan.revision)).status).toBe(200);
     const actionId = plan.actions[0].id;
 
     const before = await getCalendarDay(new Request('http://localhost/api/v2/calendar/days/2026-04-30'), params({ date: '2026-04-30' }));

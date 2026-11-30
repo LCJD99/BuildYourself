@@ -7,7 +7,7 @@ import { POST as createGoalDraft } from '../app/api/v2/goal-drafts/route';
 import { POST as confirmGoalDraft } from '../app/api/v2/goal-drafts/[id]/confirm/route';
 import { POST as createReview } from '../app/api/v2/weekly-reviews/route';
 import { GET as readReview } from '../app/api/v2/weekly-reviews/[weekStart]/route';
-import { POST as confirmPlan } from '../app/api/v2/weekly-plans/[id]/confirm/route';
+import { POST as confirmPlan } from '../app/api/v2/weekly-plans/[weekStart]/draft/confirm/route';
 import { POST as editReviewPlan } from '../app/api/v2/weekly-reviews/[weekStart]/messages/route';
 import { POST as confirmReviewPlan } from '../app/api/v2/weekly-reviews/[weekStart]/confirm/route';
 import { POST as submitActionFeedback } from '../app/api/v2/action-feedback/route';
@@ -24,7 +24,6 @@ vi.mock('../lib/action-feedback-agent', () => ({ proposeActionAssessment }));
 
 const directory = mkdtempSync(join(tmpdir(), 'buildyourself-v2-weekly-reviews-'));
 const params = (weekStart: string) => ({ params: Promise.resolve({ weekStart }) });
-const planParams = (id: string) => ({ params: Promise.resolve({ id }) });
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -51,14 +50,14 @@ async function enableGoal() {
   const { draft } = await response.json();
   const confirmed = await confirmGoalDraft(new Request('http://localhost/api/v2/goal-drafts/id/confirm', { method: 'POST', body: JSON.stringify({ revision: draft.revision }) }), { params: Promise.resolve({ id: draft.id }) });
   const result = await confirmed.json();
-  await confirmPlan(new Request('http://localhost/api/v2/weekly-plans/id/confirm', { method: 'POST', body: JSON.stringify({ revision: result.weeklyPlanGeneration.plan.revision }) }), planParams(result.weeklyPlanGeneration.plan.id));
-  return { goal: result.goal, planId: result.weeklyPlanGeneration.plan.id };
+  await confirmPlan(new Request(`http://localhost/api/v2/weekly-plans/${result.weeklyPlanGeneration.plan.weekStart}/draft/confirm`, { method: 'POST', body: JSON.stringify({ revision: result.weeklyPlanGeneration.plan.revision }) }), params(result.weeklyPlanGeneration.plan.weekStart));
+  return { goal: result.goal, weekStart: result.weeklyPlanGeneration.plan.weekStart };
 }
 
 describe('v0.2 周复盘 HTTP API', () => {
   it('保存周总结和原始意见，生成可回读的下周规划草稿', async () => {
-    const { planId } = await enableGoal();
-    const current = await (await import('../app/api/v2/weekly-plans/[id]/route')).GET(new Request('http://localhost'), planParams(planId));
+    const { weekStart } = await enableGoal();
+    const current = await (await import('../app/api/v2/weekly-plans/[weekStart]/route')).GET(new Request('http://localhost'), params(weekStart));
     const currentPlan = await current.json();
     const originalAction = currentPlan.activePlan.actions[0];
     const goal = (await import('../lib/goal-drafts-v2')).getEnabledGoal(originalAction.goalIds[0]);
@@ -103,7 +102,7 @@ describe('v0.2 周复盘 HTTP API', () => {
     expect(confirmed.status).toBe(200);
     const reread = await readReview(new Request('http://localhost/api/v2/weekly-reviews/2026-11-23'), params('2026-11-23'));
     expect(await reread.json()).toMatchObject({ review: { ...result.review, revision: 2 }, nextWeekPlan: { plan: { revision: 2, status: 'confirmed' }, activeRevision: 2 } });
-    const oldPlan = await (await import('../app/api/v2/weekly-plans/[id]/route')).GET(new Request('http://localhost'), planParams(planId));
+    const oldPlan = await (await import('../app/api/v2/weekly-plans/[weekStart]/route')).GET(new Request('http://localhost'), params(weekStart));
     expect(await oldPlan.json()).toMatchObject({ activePlan: { revision: 1, status: 'confirmed' } });
     vi.setSystemTime(new Date('2026-11-24T04:01:00.000Z'));
     proposeActionAssessment.mockResolvedValueOnce({ completion: 0.75, confidence: 0.8, reply: '又完成一些。', contributions: [{ attributeId: goal.attributes[0].id, amount: 0.8 }] });

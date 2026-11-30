@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { POST as createDraft } from '../app/api/v2/goal-drafts/route';
 import { POST as confirmDraft } from '../app/api/v2/goal-drafts/[id]/confirm/route';
-import { POST as confirmWeeklyPlan } from '../app/api/v2/weekly-plans/[id]/confirm/route';
+import { POST as confirmWeeklyPlan } from '../app/api/v2/weekly-plans/[weekStart]/draft/confirm/route';
 import { POST as submitFeedback } from '../app/api/v2/action-feedback/route';
 import { GET as getFeedback } from '../app/api/v2/action-feedback/[id]/route';
 import { GET as getAction } from '../app/api/v2/actions/[id]/route';
@@ -71,9 +71,9 @@ async function createConfirmedPlannedAction() {
   }), params({ id: draft.id }));
   const { goal, weeklyPlanGeneration } = await confirmedGoal.json();
   const plan = weeklyPlanGeneration.plan;
-  const confirmedPlan = await confirmWeeklyPlan(new Request(`http://localhost/api/v2/weekly-plans/${plan.id}/confirm`, {
+  const confirmedPlan = await confirmWeeklyPlan(new Request(`http://localhost/api/v2/weekly-plans/${plan.weekStart}/draft/confirm`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ revision: plan.revision }),
-  }), params({ id: plan.id }));
+  }), params({ weekStart: plan.weekStart }));
   expect(confirmedPlan.status).toBe(200);
   return { goal, action: plan.actions[0] };
 }

@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { POST as createDraft } from '../app/api/v2/goal-drafts/route';
 import { POST as sendGoalMessage } from '../app/api/v2/goal-drafts/[id]/messages/route';
 import { POST as confirmGoal } from '../app/api/v2/goal-drafts/[id]/confirm/route';
-import { POST as confirmWeeklyPlan } from '../app/api/v2/weekly-plans/[id]/confirm/route';
+import { POST as confirmWeeklyPlan } from '../app/api/v2/weekly-plans/[weekStart]/draft/confirm/route';
 import { POST as createReview } from '../app/api/v2/weekly-reviews/route';
 import { POST as editReview } from '../app/api/v2/weekly-reviews/[weekStart]/messages/route';
 import { POST as confirmReview } from '../app/api/v2/weekly-reviews/[weekStart]/confirm/route';
@@ -52,7 +52,7 @@ live('真实 PI Agent 周复盘 HTTP 烟测', () => {
     expect(enabled).not.toBeNull();
     const firstPlan = enabled!.weeklyPlanGeneration.plan;
     expect(firstPlan.actions.length).toBeGreaterThan(0);
-    const confirmedFirst = await confirmWeeklyPlan(new Request('http://localhost', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ revision: firstPlan.revision }) }), planContext(firstPlan.id));
+    const confirmedFirst = await confirmWeeklyPlan(new Request('http://localhost', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ revision: firstPlan.revision }) }), context(firstPlan.weekStart));
     expect(confirmedFirst.status, JSON.stringify(await confirmedFirst.clone().json())).toBe(200);
 
     const reviewResponse = await createReview(new Request('http://localhost/api/v2/weekly-reviews', {
