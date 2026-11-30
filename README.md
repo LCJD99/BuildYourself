@@ -1,17 +1,23 @@
 # BuildYourself
 
-BuildYourself 是本地单用户目标规划原型。pi Agent 将自然语言目标整理成可编辑的目标契约，也会把外部通知整理成待确认承诺；SQLite 保存目标、行动、承诺和证据等权威状态。浏览器显示已确认目标、外部承诺和尚未排入的行动。聊天记录不是权威数据。
+BuildYourself 是本地单用户目标与行动管理工具。v0.2 支持在浏览器中澄清长期目标、调整并确认每周规划、记录行动反馈和属性贡献，以及通过周复盘生成下周规划草稿。SQLite 保存目标、安排和反馈记录。
 
 ## 启动
 
 需要 Node.js 22.13 或更新版本，以及已安装并配置模型的 pi agent。
 
 ```sh
-npm install
+npm ci
 npm run dev
 ```
 
-打开 http://localhost:3000。另开终端，在项目目录运行：
+打开 http://localhost:3000，即可使用同一 Next.js 服务提供的前端和 [v0.2 API](docs/api/v0.2-schema.md)。服务端从 PATH 调用 `pi`。可用 `BUILDYOURSELF_PI_BIN` 指定可执行文件，用 `BUILDYOURSELF_AGENT_MODEL` 指定模型。
+
+拆分开发时，可为前端设置 `V2_BACKEND_ORIGIN`，将 `/api/v2/*` 转发到另一服务。合并后的本地启动无需设置。
+
+## v0.1 的 pi 命令与历史工作流
+
+以下记录 v0.1 的功能与操作方式，其中的浏览器入口对应旧工作区。要使用保留的 v0.1 pi 命令，可另开终端在项目目录运行：
 
 ```sh
 pi -e ./pi/agent.js -e ./pi/goal.js -e ./pi/commitment.js -e ./pi/evidence.js
@@ -45,7 +51,7 @@ Agent 将所选模板的规范快照连同计划保存为草稿后，可以按�
 
 ## 数据与验证
 
-数据默认保存在 `data/graph.sqlite`；可通过 `BUILDYOURSELF_DB` 指定绝对路径。`BUILDYOURSELF_URL` 可指定 pi 连接的本地应用地址。SQLite 持久化外部承诺、任务拆分和已接受的不确定字段。
+数据默认保存在 `data/graph.sqlite`，可通过 `BUILDYOURSELF_DB` 指定绝对路径。对 v0.1 的 pi 扩展，可通过 `BUILDYOURSELF_URL` 指定应用地址。
 
 ```sh
 npm run typecheck
@@ -53,4 +59,4 @@ npm test
 npm run build
 ```
 
-原型面向可信的本机环境运行，尚未提供远程访问认证。目标行动与外部承诺都不会自动分配日期；承诺重排和日级规划需要后续单独确认。
+应用面向可信的本机环境运行，尚未提供远程访问认证。

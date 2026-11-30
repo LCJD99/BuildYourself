@@ -1,6 +1,12 @@
 'use client';
 
-import type { GoalPlanPanelDetail } from './goal-plans-panel';
+import type { GoalPlan, GoalPlanAction } from '@/lib/goal-plans';
+import type { TaskChangeEvent } from '@/lib/milestone-store';
+import type { Evidence } from '@/lib/model';
+
+type GoalPlanPanelDetail =
+  | { kind: 'action'; goal: GoalPlan; action: GoalPlanAction; actions: GoalPlanAction[]; changes: TaskChangeEvent[] }
+  | { kind: 'evidence'; goal: GoalPlan; evidence: Evidence; relatedAction: GoalPlanAction | null; actions: GoalPlanAction[]; changes: TaskChangeEvent[] };
 
 function date(value: string | null) {
   return value ? new Date(`${value}T00:00:00`).toLocaleDateString('zh-CN') : '未设置';
