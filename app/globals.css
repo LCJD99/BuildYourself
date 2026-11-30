@@ -1,0 +1,40 @@
+@import url("https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&family=Noto+Sans+SC:wght@400;500;600;700;800&display=swap");
+@import "tailwindcss";
+
+@theme inline {
+  --color-background: var(--background); --color-foreground: var(--foreground);
+  --color-card: var(--card); --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover); --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary); --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary); --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted); --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent); --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive); --color-border: var(--border); --color-input: var(--input); --color-ring: var(--ring);
+  --color-ctp-mauve: #8839ef; --color-ctp-blue: #1e66f5; --color-ctp-teal: #179299;
+  --color-ctp-sapphire: #209fb5; --color-ctp-green: #40a02b; --color-ctp-yellow: #df8e1d;
+  --color-ctp-peach: #fe640b; --color-ctp-red: #d20f39; --color-ctp-lavender: #7287fd;
+  --color-ctp-mantle: #e6e9ef; --color-ctp-crust: #dce0e8; --color-ctp-surface0: #ccd0da;
+  --color-ctp-surface1: #bcc0cc; --color-ctp-surface2: #acb0be; --color-ctp-overlay0: #9ca0b0;
+  --color-ctp-subtext1: #5c5f77; --color-ctp-subtext0: #6c6f85;
+  --radius-sm: calc(var(--radius) - 4px); --radius-md: calc(var(--radius) - 2px); --radius-lg: var(--radius); --radius-xl: calc(var(--radius) + 4px);
+  --font-sans: "Noto Sans SC", Manrope, sans-serif; --font-mono: "DM Mono", monospace;
+}
+:root {
+  --background: #eff1f5; --foreground: #4c4f69;
+  --card: #ffffff; --card-foreground: #4c4f69;
+  --popover: #ffffff; --popover-foreground: #4c4f69;
+  --primary: #8839ef; --primary-foreground: #eff1f5;
+  --secondary: #e6e9ef; --secondary-foreground: #4c4f69;
+  --muted: #e6e9ef; --muted-foreground: #6c6f85;
+  --accent: #dce0e8; --accent-foreground: #4c4f69;
+  --destructive: #d20f39; --border: #ccd0da;
+  --input: #bcc0cc; --ring: #7287fd; --radius: .625rem;
+}
+@layer base {
+  * { @apply border-border outline-ring/50; }
+  body { @apply bg-background text-foreground font-sans antialiased; }
+  button { @apply cursor-pointer; }
+  button:disabled { @apply cursor-not-allowed; }
+  h1 { @apply text-3xl font-semibold tracking-tight sm:text-4xl; }
+  h2 { @apply text-xl font-semibold tracking-tight; }
+}

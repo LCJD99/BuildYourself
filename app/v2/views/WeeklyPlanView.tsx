@@ -1,9 +1,18 @@
 'use client';
 
+import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
+import { Textarea } from '@/components/ui/textarea';
+
 import { useState, type FormEvent } from 'react';
-import { formatDateCn, formatWeekRangeCn, shiftWeekStart } from '../domain/calendar';
+import { addCalendarDays, formatDateCn, formatWeekRangeCn, shiftWeekStart } from '../domain/calendar';
 import type { WorkspaceSession, WorkspaceSnapshot } from '../session/workspace-session';
-import { ErrorBanner, generationStatusLabel, GoalBadgeList } from './shared';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Banner, BannerTitle, BannerDescription } from '@/components/ui/banner';
+import { Badge } from '@/components/ui/badge';
+import { Kanban, KanbanBoard, KanbanColumn, KanbanItem } from '@/components/ui/kanban';
+import { Status, StatusIndicator, StatusLabel } from '@/components/ui/status';
+import { ErrorBanner, generationStatusLabel, generationStatusVariant, GoalBadgeList } from './shared';
 
 export function WeeklyPlanView({
   weekStart,
@@ -22,8 +31,10 @@ export function WeeklyPlanView({
   const activePlan = bundle?.activePlan ?? null;
   const generation = bundle?.generation;
   const shownPlan = viewMode === 'active' && activePlan ? activePlan : (draft ?? activePlan);
-  const reply = snapshot.weeklyPlanReplies[weekStart] ?? shownPlan?.reply ?? null;
+  const reply = viewMode === 'active' && activePlan ? activePlan.reply : snapshot.weeklyPlanReplies[weekStart] ?? shownPlan?.reply ?? null;
   const isBusy = snapshot.busy.weeklyPlan;
+  const days = Array.from({ length: 7 }, (_, index) => addCalendarDays(weekStart, index));
+  const columns = Object.fromEntries(days.map(day => [day, shownPlan?.actions.filter(action => action.scheduledDate === day) ?? []]));
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -35,36 +46,36 @@ export function WeeklyPlanView({
 
   return (
     <>
-      <div className="page-title">
-        <span className="overline">WEEKLY PLAN · {weekStart}</span>
-        <div className="v2-title-row">
+      <div className="space-y-3">
+        <span className="block font-mono text-xs uppercase tracking-widest text-ctp-subtext1">WEEKLY PLAN · {weekStart}</span>
+        <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start [&_p]:mt-3 [&_p]:max-w-3xl [&_p]:text-sm [&_p]:leading-6 [&_p]:text-ctp-subtext1">
           <div>
             <h1>每周规划（{formatWeekRangeCn(weekStart)}）</h1>
             <p>支持用自然语言调整草稿版行动分布；确认后才会成为该周生效规划并反映在日历与今日视图中。</p>
           </div>
-          <div className="calendar-nav">
-            <button
+          <div className="flex shrink-0 items-center gap-1 [&_button]:rounded-md [&_button]:border [&_button]:px-3 [&_button]:py-1.5 [&_button]:text-sm [&_button:hover]:bg-accent">
+            <Button variant="outline"
               type="button"
               aria-label="上一周"
               onClick={() => void session.navigate({ view: 'weekly-plan', weekStart: shiftWeekStart(weekStart, -1) })}
             >
               ‹
-            </button>
-            <button
+            </Button>
+            <Button variant="outline"
               type="button"
               aria-label="回到本周"
-              className="v2-nav-today"
+              className=""
               onClick={() => void session.navigate({ view: 'weekly-plan', weekStart: snapshot.currentWeekStart })}
             >
               本周
-            </button>
-            <button
+            </Button>
+            <Button variant="outline"
               type="button"
               aria-label="下一周"
               onClick={() => void session.navigate({ view: 'weekly-plan', weekStart: shiftWeekStart(weekStart, 1) })}
             >
               ›
-            </button>
+            </Button>
           </div>
         </div>
       </div>
@@ -72,15 +83,14 @@ export function WeeklyPlanView({
       <ErrorBanner error={snapshot.weeklyPlanError} />
 
       {snapshot.goalConfirmRecovery && snapshot.goalConfirmRecovery.weekStart === weekStart && (
-        <div className="v2-alert v2-alert-conflict">
-          <strong>
-            长期目标已启用，首周规划状态：{generationStatusLabel(snapshot.goalConfirmRecovery.generation.status)}
-          </strong>
-          {snapshot.goalConfirmRecovery.generation.error && <p>{snapshot.goalConfirmRecovery.generation.error}</p>}
+        <Banner dismissible={false} className="rounded-lg border bg-muted p-4 text-sm">
+          <BannerTitle>长期目标已启用，首周规划状态：</BannerTitle>
+          <Status variant={generationStatusVariant(snapshot.goalConfirmRecovery.generation.status)}><StatusIndicator /><StatusLabel>{generationStatusLabel(snapshot.goalConfirmRecovery.generation.status)}</StatusLabel></Status>
+          {snapshot.goalConfirmRecovery.generation.error && <BannerDescription>{snapshot.goalConfirmRecovery.generation.error}</BannerDescription>}
           {snapshot.goalConfirmRecovery.generation.status === 'failed' && (
-            <button
+            <Button
               type="button"
-              className="primary"
+              className="inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary hover:shadow-sm disabled:opacity-50"
               disabled={snapshot.busy.confirmGoal}
               onClick={() =>
                 void session.retryGoalWeeklyPlan(
@@ -90,99 +100,77 @@ export function WeeklyPlanView({
               }
             >
               {snapshot.busy.confirmGoal ? '重试生成中…' : '沿用已启用目标重试生成'}
-            </button>
+            </Button>
           )}
-        </div>
+        </Banner>
       )}
 
-      <section className="panel">
-        <div className="section-head">
+      <Card className="rounded-xl border bg-card p-5 text-card-foreground shadow-sm sm:p-6">
+        <div className="mb-5 flex flex-wrap items-start justify-between gap-4 [&_h2]:mt-1">
           <div>
-            <span className="overline">PLAN VERSIONS</span>
+            <span className="block font-mono text-xs uppercase tracking-widest text-ctp-subtext1">PLAN VERSIONS</span>
             <h2>
-              {draft ? `待确认草稿 v${draft.revision}` : activePlan ? `已生效规划 v${activePlan.revision}` : '本周尚无规划'}
+              {shownPlan ? `${shownPlan.status === 'confirmed' ? '已生效规划' : '待确认草稿'} v${shownPlan.revision}` : '本周尚无规划'}
             </h2>
           </div>
-          <div className="v2-plan-badges">
+          <div className="flex flex-wrap gap-2">
             {generation && (!shownPlan || generation.status !== 'not_started') && (
-              <span className={`v2-status-pill gen-${generation.status}`}>
-                {generationStatusLabel(generation.status)}
-              </span>
+              <Status variant={generationStatusVariant(generation.status)}><StatusIndicator /><StatusLabel>{generationStatusLabel(generation.status)}</StatusLabel></Status>
             )}
-            {activePlan && <span className="v2-status-pill confirmed">生效版 v{activePlan.revision}</span>}
-            {draft && <span className="v2-status-pill draft">草稿 v{draft.revision}</span>}
+            {activePlan && <Badge variant="secondary">生效版 v{activePlan.revision}</Badge>}
+            {draft && <Badge variant="outline">草稿 v{draft.revision}</Badge>}
           </div>
         </div>
 
         {draft && activePlan && (
-          <div className="mode-switch" role="tablist" aria-label="规划版本切换">
-            <button
-              type="button"
-              className={viewMode === 'draft' ? 'active' : ''}
-              onClick={() => setViewMode('draft')}
-            >
-              待确认草稿（v{draft.revision}）
-            </button>
-            <button
-              type="button"
-              className={viewMode === 'active' ? 'active' : ''}
-              onClick={() => setViewMode('active')}
-            >
-              当前生效规划（v{activePlan.revision}）
-            </button>
-          </div>
+          <Tabs value={viewMode} onValueChange={value => setViewMode(value as "draft" | "active")}>
+            <TabsList aria-label="规划版本切换"><TabsTrigger value="draft">待确认草稿（v{draft.revision}）</TabsTrigger><TabsTrigger value="active">当前生效规划（v{activePlan.revision}）</TabsTrigger></TabsList>
+          </Tabs>
         )}
 
         {reply && (
-          <div className="v2-agent-note">
+          <div className="my-4 space-y-1 rounded-lg bg-muted p-4 text-sm [&_span]:font-medium">
             <span>Agent 说明</span>
             <p>{reply}</p>
           </div>
         )}
 
         {!shownPlan ? (
-          <div className="v2-empty">
+          <div className="space-y-3 rounded-lg border border-dashed p-6 text-sm text-ctp-subtext1 [&_strong]:text-foreground">
             <strong>该周暂无已生成的规划</strong>
             <p>确认新长期目标或完成上周周复盘后，系统会自动生成本周或下周的规划草稿。</p>
           </div>
         ) : shownPlan.actions.length === 0 ? (
-          <div className="v2-empty">
+          <div className="space-y-3 rounded-lg border border-dashed p-6 text-sm text-ctp-subtext1 [&_strong]:text-foreground">
             <strong>该版本中暂无行动安排</strong>
             <p>可以通过下方自然语言输入框让 Agent 补充或调整行动。</p>
           </div>
         ) : (
-          <div className="v2-week-actions">
-            {shownPlan.actions.map(action => (
-              <article className="v2-plan-action-card" key={`${action.actionId}-${action.scheduledDate}`}>
-                <div className="v2-plan-action-date">{formatDateCn(action.scheduledDate)}</div>
-                <div className="v2-plan-action-body">
-                  <GoalBadgeList
-                    goals={action.goals}
-                    onSelectGoal={goalId => void session.navigate({ view: 'goal', goalId })}
-                  />
-                  {shownPlan.status === 'confirmed' ? (
-                    <button
-                      type="button"
-                      className="v2-action-title-btn"
-                      onClick={() => void session.navigate({ view: 'action', actionId: action.actionId })}
-                    >
-                      {action.title}
-                    </button>
-                  ) : (
-                    <strong>{action.title}</strong>
-                  )}
-                  {action.description && <p>{action.description}</p>}
-                </div>
-              </article>
-            ))}
-          </div>
+          <Kanban sensors={[]} value={columns} getItemValue={action => `${action.actionId}-${action.scheduledDate}`} getItemLabel={action => action.title}>
+            <KanbanBoard className="grid grid-flow-col auto-cols-[minmax(160px,1fr)] gap-3 overflow-x-auto pb-3">
+              {days.map((day, index) => (
+                <KanbanColumn key={day} value={day} className="flex min-h-48 flex-col gap-2 rounded-lg border border-ctp-surface0 bg-ctp-mantle p-3">
+                  <div className="flex flex-col gap-1 text-sm [&_span]:text-xs [&_span]:text-ctp-subtext1"><strong>周{["一", "二", "三", "四", "五", "六", "日"][index]}</strong><span>{formatDateCn(day)}</span></div>
+                  {columns[day].map(action => (
+                    <KanbanItem key={`${action.actionId}-${action.scheduledDate}`} value={`${action.actionId}-${action.scheduledDate}`} className="space-y-2 rounded-lg border bg-card p-3 text-sm shadow-sm [&_p]:text-xs [&_p]:text-ctp-subtext1">
+                      <GoalBadgeList goals={action.goals} onSelectGoal={goalId => void session.navigate({ view: "goal", goalId })} />
+                      {shownPlan.status === "confirmed" ? (
+                        <Button type="button" variant="link" className="h-auto whitespace-normal p-0 text-left font-semibold" onClick={() => void session.navigate({ view: "action", actionId: action.actionId })}>{action.title}</Button>
+                      ) : <strong>{action.title}</strong>}
+                      {action.description && <p>{action.description}</p>}
+                    </KanbanItem>
+                  ))}
+                </KanbanColumn>
+              ))}
+            </KanbanBoard>
+          </Kanban>
         )}
 
         {shownPlan && (
-          <form className="v2-inline-form" onSubmit={event => void handleSubmit(event)}>
+          <form className="mt-6 space-y-3 border-t pt-5 [&_label]:block [&_label]:space-y-2 [&_label]:text-sm [&_textarea]:w-full [&_textarea]:rounded-md [&_textarea]:border [&_textarea]:p-3" onSubmit={event => void handleSubmit(event)}>
             <label>
               <span>用自然语言调整本版周规划</span>
-              <textarea
+              <Textarea
                 rows={2}
                 value={message}
                 disabled={isBusy}
@@ -190,24 +178,24 @@ export function WeeklyPlanView({
                 placeholder="例如：把英文介绍练习挪到周三；周六不要安排高强度训练。"
               />
             </label>
-            <div className="v2-inline-form-actions">
-              <button type="submit" className="secondary-btn" disabled={isBusy || !message.trim()}>
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button variant="outline" type="submit" className="inline-flex items-center justify-center rounded-md border bg-background px-4 py-2 text-sm font-medium hover:bg-accent disabled:opacity-50" disabled={isBusy || !message.trim()}>
                 {isBusy ? '调整中…' : '提交调整意见'}
-              </button>
+              </Button>
               {draft && (
-                <button
+                <Button
                   type="button"
-                  className="primary"
+                  className="inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary hover:shadow-sm disabled:opacity-50"
                   disabled={isBusy}
                   onClick={() => void session.confirmWeeklyPlan(weekStart)}
                 >
                   {isBusy ? '确认中…' : `确认并生效（v${draft.revision}） ✓`}
-                </button>
+                </Button>
               )}
             </div>
           </form>
         )}
-      </section>
+      </Card>
     </>
   );
 }

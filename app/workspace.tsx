@@ -60,24 +60,12 @@ export default function Workspace() {
 
   if (!session || !snapshot) {
     return (
-      <main className="demo-shell">
-        <aside className="sidebar">
-          <div className="brand">
-            <span className="brand-mark">枝</span>
-            <span>
-              <strong>BuildYourself</strong>
-              <small>长期目标与行动管理</small>
-            </span>
-          </div>
-        </aside>
-        <section className="main-column">
-          <header className="topbar">
-            <div className="topbar-left">
-              <span>工作空间 / <b>加载中</b></span>
-            </div>
-          </header>
-          <div className="content">
-            <p className="v2-booting">正在初始化工作空间…</p>
+      <main className="min-h-screen bg-background lg:grid lg:grid-cols-[248px_minmax(0,1fr)]">
+        <aside className="hidden border-r border-ctp-surface0 bg-ctp-mantle p-6 lg:block"><strong>BuildYourself</strong><p className="mt-1 text-xs text-ctp-subtext1">长期目标与行动管理</p></aside>
+        <section>
+          <header className="flex h-16 items-center border-b px-8 text-sm text-ctp-subtext1">工作空间 / 加载中</header>
+          <div className="mx-auto max-w-6xl p-8">
+            <p className="text-sm text-ctp-subtext1">正在初始化工作空间…</p>
           </div>
         </section>
       </main>

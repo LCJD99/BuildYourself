@@ -1,6 +1,12 @@
 'use client';
 
+import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
+import { Textarea } from '@/components/ui/textarea';
+import { Status, StatusIndicator, StatusLabel } from '@/components/ui/status';
+
 import { useState, type FormEvent } from 'react';
+import { Stepper, StepperList, StepperItem, StepperIndicator, StepperTitle, StepperSeparator } from '@/components/ui/stepper';
 import { formatWeekRangeCn, shiftWeekStart } from '../domain/calendar';
 import type { WorkspaceSession, WorkspaceSnapshot } from '../session/workspace-session';
 import { ErrorBanner } from './shared';
@@ -34,101 +40,94 @@ export function WeeklyReviewView({
 
   return (
     <>
-      <div className="page-title">
-        <span className="overline">WEEKLY REVIEW · {weekStart}</span>
-        <div className="v2-title-row">
+      <div className="space-y-3">
+        <span className="block font-mono text-xs uppercase tracking-widest text-ctp-subtext1">WEEKLY REVIEW · {weekStart}</span>
+        <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start [&_p]:mt-3 [&_p]:max-w-3xl [&_p]:text-sm [&_p]:leading-6 [&_p]:text-ctp-subtext1">
           <div>
             <h1>周复盘（{formatWeekRangeCn(weekStart)}）</h1>
             <p>先由 Agent 总结该周执行与属性贡献，再提交你对本周与下周的意见，生成可继续微调的下周规划草稿。</p>
           </div>
-          <div className="calendar-nav">
-            <button
+          <div className="flex shrink-0 items-center gap-1 [&_button]:rounded-md [&_button]:border [&_button]:px-3 [&_button]:py-1.5 [&_button]:text-sm [&_button:hover]:bg-accent">
+            <Button variant="outline"
               type="button"
               aria-label="上一周复盘"
               onClick={() => void session.navigate({ view: 'review', weekStart: shiftWeekStart(weekStart, -1) })}
             >
               ‹
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
-              className="v2-nav-today"
+              className=""
               onClick={() => void session.navigate({ view: 'review', weekStart: snapshot.currentWeekStart })}
             >
               本周
-            </button>
-            <button
+            </Button>
+            <Button variant="outline"
               type="button"
               aria-label="下一周复盘"
               onClick={() => void session.navigate({ view: 'review', weekStart: shiftWeekStart(weekStart, 1) })}
             >
               ›
-            </button>
+            </Button>
           </div>
         </div>
       </div>
 
       <ErrorBanner error={snapshot.reviewError} />
 
-      <div className="review-steps">
-        <div className={!review || review.canSubmitFeedback ? 'current' : ''}>
-          <b>1</b>
-          <span>本周总结</span>
-        </div>
-        <i />
-        <div className={review?.canSubmitFeedback ? 'current' : ''}>
-          <b>2</b>
-          <span>反馈意见</span>
-        </div>
-        <i />
-        <div className={review?.status === 'draft_generated' ? 'current' : ''}>
-          <b>3</b>
-          <span>调整并确认下周规划</span>
-        </div>
-      </div>
+      <Stepper value={!review ? "summary" : review.status === "draft_generated" ? "plan" : "feedback"} nonInteractive>
+        <StepperList className="flex w-full items-center gap-2 text-sm">
+          {[["summary", "本周总结"], ["feedback", "反馈意见"], ["plan", "调整并确认下周规划"]].map(([value, title]) => (
+            <StepperItem key={value} value={value}>
+              <StepperIndicator /> <StepperTitle>{title}</StepperTitle><StepperSeparator />
+            </StepperItem>
+          ))}
+        </StepperList>
+      </Stepper>
 
       {!review ? (
-        <section className="panel v2-empty">
+        <Card className="rounded-xl border bg-card p-5 text-card-foreground shadow-sm sm:p-6">
           <strong>{weekStart} 周尚未生成复盘</strong>
           <p>请先确认该周已有已生效的每周规划，再由 Agent 总结本周行动完成与属性变化。</p>
-          <div className="v2-empty-actions">
-            <button
+          <div className="flex flex-wrap gap-2 pt-2">
+            <Button
               type="button"
-              className="primary"
+              className="inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary hover:shadow-sm disabled:opacity-50"
               disabled={isBusy}
               onClick={() => void session.createWeeklyReview(weekStart)}
             >
               {isBusy ? '生成总结中…' : '生成本周总结 →'}
-            </button>
+            </Button>
           </div>
-        </section>
+        </Card>
       ) : (
         <>
-          <section className="panel review-summary">
-            <div className="section-head">
+          <Card className="rounded-xl border bg-card p-5 text-card-foreground shadow-sm sm:p-6">
+            <div className="mb-5 flex flex-wrap items-start justify-between gap-4 [&_h2]:mt-1">
               <div>
-                <span className="overline">STEP 1 · AGENT SUMMARY</span>
+                <span className="block font-mono text-xs uppercase tracking-widest text-ctp-subtext1">STEP 1 · AGENT SUMMARY</span>
                 <h2>本周工作总结</h2>
               </div>
-              <span className="review-badge">
+              <Status variant={review.status === 'draft_generated' ? 'success' : 'warning'}><StatusIndicator /><StatusLabel>
                 {review.status === 'draft_generated' ? '已生成下周草稿' : '等待你的意见'}
-              </span>
+              </StatusLabel></Status>
             </div>
-            <p className="summary-copy">{review.summary}</p>
-          </section>
+            <p className="text-sm leading-7">{review.summary}</p>
+          </Card>
 
           {review.canSubmitFeedback ? (
-            <form className="panel feedback-panel" onSubmit={event => void handleSubmitFeedback(event)}>
-              <div className="section-head">
+            <form className="space-y-4 rounded-xl border bg-card p-5 text-card-foreground shadow-sm sm:p-6" onSubmit={event => void handleSubmitFeedback(event)}>
+              <div className="mb-5 flex flex-wrap items-start justify-between gap-4 [&_h2]:mt-1">
                 <div>
-                  <span className="overline">STEP 2 · YOUR FEEDBACK</span>
+                  <span className="block font-mono text-xs uppercase tracking-widest text-ctp-subtext1">STEP 2 · YOUR FEEDBACK</span>
                   <h2>填写本周复盘与下周需求</h2>
                 </div>
-                <span className="section-note">提交后将延续未完成行动并生成下周规划草稿</span>
+                <span className="text-xs text-ctp-subtext1">提交后将延续未完成行动并生成下周规划草稿</span>
               </div>
 
-              <label className="v2-field-label">
+              <label className="block space-y-2 text-sm font-medium [&_textarea]:w-full">
                 <span>对本周规划与执行的意见</span>
-                <textarea
+                <Textarea
                   required
                   value={weekFeedback}
                   disabled={isBusy}
@@ -137,9 +136,9 @@ export function WeeklyReviewView({
                 />
               </label>
 
-              <label className="v2-field-label">
+              <label className="block space-y-2 text-sm font-medium [&_textarea]:w-full">
                 <span>对下周规划的建议与约束</span>
-                <textarea
+                <Textarea
                   required
                   value={nextWeekFeedback}
                   disabled={isBusy}
@@ -148,20 +147,20 @@ export function WeeklyReviewView({
                 />
               </label>
 
-              <button type="submit" className="primary" disabled={isBusy || !weekFeedback.trim() || !nextWeekFeedback.trim()}>
+              <Button type="submit" className="inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary hover:shadow-sm disabled:opacity-50" disabled={isBusy || !weekFeedback.trim() || !nextWeekFeedback.trim()}>
                 {isBusy ? '生成下周草稿中…' : '提交意见并生成下周草稿 →'}
-              </button>
+              </Button>
             </form>
           ) : (
-            <section className="panel next-week">
-              <div className="section-head">
+            <Card className="rounded-xl border bg-card p-5 text-card-foreground shadow-sm sm:p-6 next-week">
+              <div className="mb-5 flex flex-wrap items-start justify-between gap-4 [&_h2]:mt-1">
                 <div>
-                  <span className="overline">STEP 3 · NEXT WEEK DRAFT</span>
+                  <span className="block font-mono text-xs uppercase tracking-widest text-ctp-subtext1">STEP 3 · NEXT WEEK DRAFT</span>
                   <h2>已生成下周规划草稿（{review.nextWeekStart}）</h2>
                 </div>
-                <span className="pending-badge">版本 v{review.revision ?? 1}</span>
+                <span className="rounded-full border px-3 py-1 text-xs">版本 v{review.revision}</span>
               </div>
-              <div className="v2-review-opinions">
+              <div className="grid gap-3 sm:grid-cols-2 [&_div]:rounded-lg [&_div]:bg-muted [&_div]:p-4">
                 <div>
                   <span>本周意见</span>
                   <p>{review.weekFeedback}</p>
@@ -171,17 +170,17 @@ export function WeeklyReviewView({
                   <p>{review.nextWeekFeedback}</p>
                 </div>
               </div>
-              <div className="confirm-row">
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm text-ctp-subtext1">
                 <p>下周未完成行动已沿用原 actionId 纳入草稿，请前往每周规划视图进一步调整或确认生效。</p>
-                <button
+                <Button
                   type="button"
-                  className="primary"
+                  className="inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary hover:shadow-sm disabled:opacity-50"
                   onClick={() => void session.navigate({ view: 'weekly-plan', weekStart: review.nextWeekStart })}
                 >
                   前往调整并确认下周规划 →
-                </button>
+                </Button>
               </div>
-            </section>
+            </Card>
           )}
         </>
       )}

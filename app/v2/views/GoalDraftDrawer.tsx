@@ -1,8 +1,16 @@
 'use client';
 
+import { Button } from '@/components/ui/button';
+import { Textarea } from '@/components/ui/textarea';
+import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from '@/components/ui/sheet';
+import { Scroller } from '@/components/ui/scroller';
+import { Status, StatusIndicator, StatusLabel } from '@/components/ui/status';
+import { Badge } from '@/components/ui/badge';
+import { Card } from '@/components/ui/card';
+
 import { useState, type FormEvent } from 'react';
 import type { WorkspaceSession, WorkspaceSnapshot } from '../session/workspace-session';
-import { ErrorBanner, generationStatusLabel } from './shared';
+import { ErrorBanner, generationStatusLabel, generationStatusVariant } from './shared';
 
 export function GoalDraftDrawer({
   session,
@@ -27,85 +35,73 @@ export function GoalDraftDrawer({
   }
 
   return (
-    <div className="agent-backdrop" onClick={() => session.closeOverlay()}>
-      <section className="agent-drawer agent-drawer-global" onClick={event => event.stopPropagation()}>
-        <header>
-          <div>
-            <span className="agent-orb">✦</span>
-            <span>
-              <strong>长期目标澄清</strong>
-              <small>{draft ? `草稿 v${draft.revision} · 刷新可自动恢复` : '输入想法，Agent 会多轮澄清约束与属性'}</small>
-            </span>
-          </div>
-          <button type="button" aria-label="关闭" onClick={() => session.closeOverlay()}>
-            ×
-          </button>
-        </header>
+    <Sheet open onOpenChange={open => { if (!open) session.closeOverlay(); }}>
+      <SheetContent className="flex w-full flex-col gap-0 p-0 sm:max-w-lg">
+        <SheetHeader className="border-b pr-12"><SheetTitle>长期目标澄清</SheetTitle><SheetDescription>{draft ? `草稿 v${draft.revision} · 刷新可自动恢复` : '输入想法，Agent 会多轮澄清约束与属性'}</SheetDescription></SheetHeader>
 
-        <div className="v2-drawer-scroll">
+        <Scroller className="min-h-0 flex-1 space-y-4 p-4">
           <ErrorBanner error={snapshot.draftError} />
 
           {snapshot.draftConflictNotice && (
-            <div className="v2-alert v2-alert-conflict" role="status">
+            <div className="space-y-3 rounded-lg border bg-muted p-4 text-sm" role="status">
               <strong>{snapshot.draftConflictNotice}</strong>
             </div>
           )}
 
           {recovery && (
-            <div className="v2-alert v2-alert-conflict">
-              <strong>
-                长期目标已启用，首周规划状态：{generationStatusLabel(recovery.generation.status)}
-              </strong>
+            <div className="space-y-3 rounded-lg border bg-muted p-4 text-sm">
+              <strong>长期目标已启用，首周规划状态：</strong>
+              <Status variant={generationStatusVariant(recovery.generation.status)}><StatusIndicator /><StatusLabel>{generationStatusLabel(recovery.generation.status)}</StatusLabel></Status>
               {recovery.generation.error && <p>{recovery.generation.error}</p>}
               {recovery.generation.status === 'failed' && (
-                <button
+                <Button
                   type="button"
-                  className="primary"
+                  className="inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary hover:shadow-sm disabled:opacity-50"
                   disabled={snapshot.busy.confirmGoal}
                   onClick={() => void session.retryGoalWeeklyPlan(recovery.goalId, recovery.weekStart)}
                 >
                   重试生成首周规划 →
-                </button>
+                </Button>
               )}
             </div>
           )}
 
           {!draft ? (
-            <div className="v2-draft-intro">
+            <div className="space-y-4 text-sm text-ctp-subtext1">
               <p>用一句自然语言描述你想要推进的长期目标，Agent 会帮你梳理目标描述、关键约束与评估属性。</p>
-              <div className="agent-chips">
-                <button type="button" onClick={() => setInput('我想学英语，希望 3 个月后能在项目会上独立用英文汇报，工作日每天最多 30 分钟。')}>
+              <div className="flex flex-wrap gap-2 [&_button]:rounded-full [&_button]:border [&_button]:px-3 [&_button]:py-1 [&_button]:text-xs">
+                <Button type="button" onClick={() => setInput('我想学英语，希望 3 个月后能在项目会上独立用英文汇报，工作日每天最多 30 分钟。')}>
                   英语项目汇报
-                </button>
-                <button type="button" onClick={() => setInput('我想提升有氧和基础力量，每周锻炼三次。')}>
+                </Button>
+                <Button type="button" onClick={() => setInput('我想提升有氧和基础力量，每周锻炼三次。')}>
                   八周体能提升
-                </button>
+                </Button>
               </div>
             </div>
           ) : (
             <>
-              <div className="v2-draft-preview">
-                <div className="v2-draft-preview-head">
+              <Card className="space-y-4 rounded-lg border p-4 text-sm">
+                <div className="flex items-center justify-between gap-3">
                   <strong>{draft.title || '待命名目标'}</strong>
-                  <span>{validation?.ready ? '可确认启用' : '待澄清'}</span>
+                  <Status variant={validation?.ready ? 'success' : 'warning'}><StatusIndicator /><StatusLabel>{validation?.ready ? '可确认启用' : '待澄清'}</StatusLabel></Status>
                 </div>
                 {draft.description && <p>{draft.description}</p>}
-                <div className="v2-draft-section">
+                <div className="space-y-1 border-t pt-3 text-ctp-subtext1">
                   <span>约束（{draft.constraints.status === 'confirmed' ? '已确认' : '待澄清'}）</span>
                   <p>{draft.constraints.items.length ? draft.constraints.items.join('；') : '尚未明确约束'}</p>
                 </div>
-                <div className="v2-draft-section">
+                <div className="space-y-1 border-t pt-3 text-ctp-subtext1">
                   <span>候选目标属性</span>
                   <ul>
                     {draft.attributes.map(attr => (
                       <li key={attr.id ?? attr.name}>
-                        <b>{attr.name}</b>：{attr.description}
+                        <Badge variant="secondary">{attr.name}</Badge>：{attr.description}
                       </li>
                     ))}
                   </ul>
                 </div>
                 {validation && !validation.ready && validation.issues.length > 0 && (
-                  <div className="v2-draft-issues">
+                  <div className="space-y-2 text-sm">
                     <span>确认前仍需处理：</span>
                     <ul>
                       {validation.issues.map(issue => (
@@ -114,11 +110,11 @@ export function GoalDraftDrawer({
                     </ul>
                   </div>
                 )}
-              </div>
+              </Card>
 
-              <div className="messages">
+              <div className="space-y-3 pt-4">
                 {draft.transcript.map((item, index) => (
-                  <article className={item.role === 'assistant' ? 'agent' : 'user'} key={`${item.createdAt}-${index}`}>
+                  <article className={`rounded-lg p-3 text-sm ${item.role === 'assistant' ? 'bg-muted' : 'border'}`} key={`${item.createdAt}-${index}`}>
                     <span>{item.role === 'assistant' ? 'Agent' : '你'}</span>
                     <p>{item.message}</p>
                   </article>
@@ -126,32 +122,32 @@ export function GoalDraftDrawer({
               </div>
             </>
           )}
-        </div>
+        </Scroller>
 
-        <form onSubmit={event => void handleSend(event)}>
-          <textarea
+        <form className="space-y-3 border-t p-4" onSubmit={event => void handleSend(event)}>
+          <Textarea
             value={input}
             disabled={isBusy}
             onChange={event => setInput(event.target.value)}
             placeholder={draft ? '回答 Agent 的追问，或说明要修改的目标条件…' : '描述你想达成的长期目标…'}
           />
-          <div className="agent-form-actions">
+          <div className="flex justify-end gap-2">
             {draft && (
-              <button
+              <Button variant="outline"
                 type="button"
-                className="secondary-btn"
+                className="inline-flex items-center justify-center rounded-md border bg-background px-4 py-2 text-sm font-medium hover:bg-accent disabled:opacity-50"
                 disabled={isBusy || !validation?.ready}
                 onClick={() => void session.confirmActiveGoalDraft()}
               >
                 {snapshot.busy.confirmGoal ? '启用中…' : `确认并启用（v${draft.revision}）`}
-              </button>
+              </Button>
             )}
-            <button type="submit" className="primary" disabled={isBusy || !input.trim()}>
+            <Button type="submit" className="inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary hover:shadow-sm disabled:opacity-50" disabled={isBusy || !input.trim()}>
               {snapshot.busy.draft ? '处理中…' : '发送 →'}
-            </button>
+            </Button>
           </div>
         </form>
-      </section>
-    </div>
+      </SheetContent>
+    </Sheet>
   );
 }

@@ -1,5 +1,13 @@
 'use client';
 
+import { useState } from 'react';
+import { Plus, CircleCheck, CalendarDays, Target, CalendarRange, RefreshCw, ArrowLeft, Menu, Sparkles } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
+import { Separator } from '@/components/ui/separator';
+import { Sheet, SheetContent, SheetTitle, SheetDescription } from '@/components/ui/sheet';
+import { Scroller } from '@/components/ui/scroller';
+import { Status, StatusIndicator, StatusLabel } from '@/components/ui/status';
 import { monthOfDate } from '../domain/calendar';
 import { canNavigateBack } from '../domain/navigation';
 import type { WorkspaceSession, WorkspaceSnapshot } from '../session/workspace-session';
@@ -24,126 +32,37 @@ export function WorkspaceShell({
   snapshot: WorkspaceSnapshot;
 }) {
   const { route, overlay } = snapshot.navigation;
+  const [navOpen, setNavOpen] = useState(false);
   const todayActions = snapshot.calendarDays[snapshot.today]?.actions ?? [];
   const pendingTodayCount = todayActions.filter(item => item.completion === null || item.completion < 1).length;
+  const nav = [
+    { label: '今日行动', icon: CircleCheck, active: route.view === 'today', count: pendingTodayCount, run: () => session.navigate({ view: 'today' }) },
+    { label: '每周规划', icon: CalendarDays, active: route.view === 'weekly-plan', run: () => session.navigate({ view: 'weekly-plan', weekStart: snapshot.currentWeekStart }) },
+    { label: '长期目标', icon: Target, active: ['goals', 'goal', 'attribute'].includes(route.view), count: snapshot.goals.length, run: () => session.navigate({ view: 'goals' }) },
+    { label: '进度日历', icon: CalendarRange, active: route.view === 'calendar', run: () => session.navigate({ view: 'calendar', month: monthOfDate(snapshot.today), date: snapshot.today }) },
+    { label: '周复盘', icon: RefreshCw, active: route.view === 'review', run: () => session.navigate({ view: 'review', weekStart: snapshot.currentWeekStart }) },
+  ];
+  const sidebar = <div className="flex h-full min-h-0 flex-col gap-5 bg-ctp-mantle p-4">
+    <div className="flex items-center gap-3 px-2 py-2"><span className="grid size-9 place-items-center rounded-lg border text-lg font-semibold">枝</span><div><strong className="block">BuildYourself</strong><span className="text-xs text-ctp-subtext1">长期目标与行动管理</span></div></div>
+    <Button onClick={() => { setNavOpen(false); session.startNewGoalDraft(); }}><Plus /> 新建长期目标</Button>
+    <nav aria-label="主导航" className="space-y-1">{nav.map(item => <Button key={item.label} variant="ghost" className={`w-full justify-start ${item.active ? 'border-l-2 border-l-ctp-mauve bg-ctp-crust text-foreground ring-1 ring-inset ring-ctp-surface0' : ''}`} onClick={() => { setNavOpen(false); void item.run(); }}><item.icon />{item.label}{item.count !== undefined && <Badge variant="outline" className="ml-auto">{item.count}</Badge>}</Button>)}</nav>
+    <Separator />
+    <div className="flex items-center justify-between px-2 text-xs text-ctp-subtext1"><span>我的长期目标</span><span>{snapshot.goals.length}</span></div>
+    <Scroller className="min-h-0 flex-1">{snapshot.goals.map(goal => <Button key={goal.id} variant="ghost" className={`h-auto w-full justify-start py-2 text-left ${(route.view === 'goal' || route.view === 'attribute') && route.goalId === goal.id ? 'border-l-2 border-l-ctp-mauve bg-ctp-crust text-foreground ring-1 ring-inset ring-ctp-surface0' : ''}`} onClick={() => { setNavOpen(false); void session.navigate({ view: 'goal', goalId: goal.id }); }}><Target /><span className="min-w-0"><strong className="block truncate">{goal.title}</strong><small className="text-ctp-subtext1">{goal.attributes.length} 个属性</small></span></Button>)}</Scroller>
+    <Status variant="success"><StatusIndicator /><StatusLabel>已连接 /api/v2</StatusLabel></Status>
+  </div>;
 
   return (
-    <main className={`demo-shell${route.view === 'calendar' ? ' calendar-mode' : ''}`}>
-      <aside className="sidebar">
-        <button
-          type="button"
-          className="brand"
-          onClick={() => void session.navigate({ view: 'today' })}
-        >
-          <span className="brand-mark">枝</span>
-          <span>
-            <strong>BuildYourself</strong>
-            <small>长期目标与行动管理</small>
-          </span>
-        </button>
-
-        <button type="button" className="add-goal" onClick={() => session.startNewGoalDraft()}>
-          <b>＋</b> 新建长期目标
-        </button>
-
-        <nav className="nav-list" aria-label="主导航">
-          <button
-            type="button"
-            className={route.view === 'today' ? 'active' : ''}
-            onClick={() => void session.navigate({ view: 'today' })}
-          >
-            ◷ <span>今日行动</span>
-            <em>{pendingTodayCount}</em>
-          </button>
-          <button
-            type="button"
-            className={route.view === 'weekly-plan' ? 'active' : ''}
-            onClick={() => void session.navigate({ view: 'weekly-plan', weekStart: snapshot.currentWeekStart })}
-          >
-            ☷ <span>每周规划</span>
-          </button>
-          <button
-            type="button"
-            className={['goals', 'goal', 'attribute'].includes(route.view) ? 'active' : ''}
-            onClick={() => void session.navigate({ view: 'goals' })}
-          >
-            ⌘ <span>长期目标</span>
-            <em>{snapshot.goals.length}</em>
-          </button>
-          <button
-            type="button"
-            className={route.view === 'calendar' ? 'active' : ''}
-            onClick={() =>
-              void session.navigate({
-                view: 'calendar',
-                month: monthOfDate(snapshot.today),
-                date: snapshot.today,
-              })
-            }
-          >
-            ▦ <span>进度日历</span>
-          </button>
-          <button
-            type="button"
-            className={route.view === 'review' ? 'active' : ''}
-            onClick={() => void session.navigate({ view: 'review', weekStart: snapshot.currentWeekStart })}
-          >
-            ↻ <span>周复盘</span>
-          </button>
-        </nav>
-
-        <div className="sidebar-label">
-          我的长期目标 <span>{snapshot.goals.length}</span>
-        </div>
-        <div className="goal-list">
-          {snapshot.goals.map(goal => {
-            const isSelected = (route.view === 'goal' || route.view === 'attribute') && route.goalId === goal.id;
-            return (
-              <button
-                type="button"
-                key={goal.id}
-                className={`goal-list-item ${isSelected ? 'selected' : ''}`}
-                onClick={() => void session.navigate({ view: 'goal', goalId: goal.id })}
-              >
-                <span className="domain-icon green">目</span>
-                <span>
-                  <strong>{goal.title}</strong>
-                  <small>{goal.attributes.length} 个属性</small>
-                </span>
-              </button>
-            );
-          })}
-        </div>
-
-        <div className="sidebar-foot">
-          <span>
-            <i /> 已连接 /api/v2
-          </span>
-          <small>前后端分离 · 状态刷新可恢复</small>
-        </div>
-      </aside>
-
-      <section className="main-column">
-        <header className="topbar">
-          <div className="topbar-left">
-            {canNavigateBack(snapshot.navigation) && (
-              <button type="button" className="topbar-back" onClick={() => void session.goBack()}>
-                ← 返回
-              </button>
-            )}
-            <span>
-              工作空间 / <b>{routeTitle(route)}</b>
-            </span>
-          </div>
-          <div className="v2-topbar-actions">
-            <button type="button" className="agent-trigger" onClick={() => session.openGoalDraftDrawer()}>
-              {snapshot.activeDraft ? `✦ 继续目标草稿 (v${snapshot.activeDraft.draft.revision})` : '✦ 目标澄清'}
-            </button>
-          </div>
+    <main className="min-h-screen bg-background lg:grid lg:grid-cols-[248px_minmax(0,1fr)]">
+      <aside className="sticky top-0 hidden h-screen border-r border-ctp-surface0 bg-ctp-mantle lg:block">{sidebar}</aside>
+      <Sheet open={navOpen} onOpenChange={setNavOpen}><SheetContent side="left" className="w-72 border-ctp-surface0 bg-ctp-mantle p-0"><SheetTitle className="sr-only">主导航</SheetTitle><SheetDescription className="sr-only">选择工作空间视图</SheetDescription>{sidebar}</SheetContent></Sheet>
+      <section className="min-w-0">
+        <header className="sticky top-0 z-20 flex h-16 items-center justify-between gap-2 border-b bg-background/95 px-4 backdrop-blur sm:px-8">
+          <div className="flex min-w-0 items-center gap-2 text-sm text-ctp-subtext1"><Button variant="ghost" size="icon" className="lg:hidden" aria-label="打开导航" onClick={() => setNavOpen(true)}><Menu /></Button>{canNavigateBack(snapshot.navigation) && <Button variant="ghost" size="sm" onClick={() => void session.goBack()}><ArrowLeft />返回</Button>}<span className="truncate">工作空间 / <b className="text-foreground">{routeTitle(route)}</b></span></div>
+          <Button variant="outline" size="sm" onClick={() => session.openGoalDraftDrawer()}><Sparkles />{snapshot.activeDraft ? `继续目标草稿 (v${snapshot.activeDraft.draft.revision})` : '目标澄清'}</Button>
         </header>
-
-        <div className="content">
-          {snapshot.booting && <p className="v2-booting">正在同步最新业务状态…</p>}
+        <div className="mx-auto max-w-6xl space-y-6 px-4 py-8 sm:px-8 sm:py-10">
+          {snapshot.booting && <p className="text-sm text-ctp-subtext1">正在同步最新业务状态…</p>}
           <ErrorBanner error={snapshot.globalError} />
 
           {route.view === 'today' && <TodayView session={session} snapshot={snapshot} />}
