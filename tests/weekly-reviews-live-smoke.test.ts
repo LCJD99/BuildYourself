@@ -6,15 +6,15 @@ import { join } from 'node:path';
 import { POST as createDraft } from '../app/api/v2/goal-drafts/route';
 import { POST as sendGoalMessage } from '../app/api/v2/goal-drafts/[id]/messages/route';
 import { POST as confirmGoal } from '../app/api/v2/goal-drafts/[id]/confirm/route';
+import { POST as editWeeklyPlan } from '../app/api/v2/weekly-plans/[weekStart]/draft/messages/route';
 import { POST as confirmWeeklyPlan } from '../app/api/v2/weekly-plans/[weekStart]/draft/confirm/route';
 import { POST as createReview } from '../app/api/v2/weekly-reviews/route';
-import { POST as editReview } from '../app/api/v2/weekly-reviews/[weekStart]/messages/route';
-import { POST as confirmReview } from '../app/api/v2/weekly-reviews/[weekStart]/confirm/route';
+import { POST as submitReviewFeedback } from '../app/api/v2/weekly-reviews/[weekStart]/feedback/route';
 import { GET as readReview } from '../app/api/v2/weekly-reviews/[weekStart]/route';
 
 const live = process.env.RUN_PI_AGENT_SMOKE === '1' ? describe : describe.skip;
 
-live('真实 PI Agent 周复盘 HTTP 烟测', () => {
+live('真实 PI Agent 两步式周复盘 HTTP 烟测', () => {
   const directory = mkdtempSync(join(tmpdir(), 'buildyourself-weekly-review-live-'));
   const previousDatabase = process.env.BUILDYOURSELF_DB;
   const context = (weekStart: string) => ({ params: Promise.resolve({ weekStart }) });
@@ -27,7 +27,7 @@ live('真实 PI Agent 周复盘 HTTP 烟测', () => {
     rmSync(directory, { recursive: true, force: true });
   });
 
-  it('真实模型总结本周、结合两类意见生成和调整下周规划，再确认并回读', async () => {
+  it('真实模型生成本周总结、接收两类意见生成下周草稿，再通过周规划接口调整确认并回读', async () => {
     const created = await createDraft(new Request('http://localhost/api/v2/goal-drafts', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: '我想提高英语口语，三个月内能独立做10分钟英文项目介绍并回答常见问题。每周练习3次，每次30分钟。期限与时间约束均已确认，没有其他限制。希望分别提升口语表达和听力理解。' }),
     }));
@@ -55,23 +55,60 @@ live('真实 PI Agent 周复盘 HTTP 烟测', () => {
     const confirmedFirst = await confirmWeeklyPlan(new Request('http://localhost', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ revision: firstPlan.revision }) }), context(firstPlan.weekStart));
     expect(confirmedFirst.status, JSON.stringify(await confirmedFirst.clone().json())).toBe(200);
 
-    const reviewResponse = await createReview(new Request('http://localhost/api/v2/weekly-reviews', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ weekStart: firstPlan.weekStart,
-        weekFeedback: '总结完成的实际工作，并指出进度不足之处。', nextWeekFeedback: '下周继续练习，安排在周二和周四。' }),
+    const summaryResponse = await createReview(new Request('http://localhost/api/v2/weekly-reviews', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ weekStart: firstPlan.weekStart }),
     }));
-    expect(reviewResponse.status, JSON.stringify(await reviewResponse.clone().json())).toBe(201);
-    const review = await reviewResponse.json();
-    expect(review.review.summary).toBeTypeOf('string');
-    const nextPlan = review.nextWeekPlan.plan;
+    expect(summaryResponse.status, JSON.stringify(await summaryResponse.clone().json())).toBe(201);
+    const summaryResult = await summaryResponse.json();
+    expect(summaryResult.summary).toBeTypeOf('string');
+    expect(summaryResult.status).toBe('awaiting_feedback');
+
+    const feedbackResponse = await submitReviewFeedback(
+      new Request(`http://localhost/api/v2/weekly-reviews/${firstPlan.weekStart}/feedback`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          weekFeedback: '总结完成的实际工作，并指出进度不足之处。',
+          nextWeekFeedback: '下周继续练习，安排在周二和周四。',
+        }),
+      }),
+      context(firstPlan.weekStart),
+    );
+    expect(feedbackResponse.status, JSON.stringify(await feedbackResponse.clone().json())).toBe(200);
+    const feedbackResult = await feedbackResponse.json();
+    const nextPlan = feedbackResult.nextWeekPlan.plan;
     expect(nextPlan.actions.length).toBeGreaterThan(0);
-    const editedResponse = await editReview(new Request('http://localhost', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ revision: nextPlan.revision, message: '请把周二那项简化为10分钟口头练习，并保留其他行动。' }) }), context(firstPlan.weekStart));
+
+    const editedResponse = await editWeeklyPlan(
+      new Request(`http://localhost/api/v2/weekly-plans/${feedbackResult.nextWeekStart}/draft/messages`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ revision: nextPlan.revision, message: '请把周二那项简化为10分钟口头练习，并保留其他行动。' }),
+      }),
+      context(feedbackResult.nextWeekStart),
+    );
     expect(editedResponse.status, JSON.stringify(await editedResponse.clone().json())).toBe(200);
     const edited = (await editedResponse.json()).plan;
-    const confirmed = await confirmReview(new Request('http://localhost', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ revision: edited.revision }) }), context(firstPlan.weekStart));
+
+    const confirmed = await confirmWeeklyPlan(
+      new Request(`http://localhost/api/v2/weekly-plans/${feedbackResult.nextWeekStart}/draft/confirm`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ revision: edited.revision }),
+      }),
+      context(feedbackResult.nextWeekStart),
+    );
     expect(confirmed.status, JSON.stringify(await confirmed.clone().json())).toBe(200);
+
     const reopened = await readReview(new Request('http://localhost'), context(firstPlan.weekStart));
-    expect((await reopened.json()).review).toMatchObject({ summary: review.review.summary, weekFeedback: '总结完成的实际工作，并指出进度不足之处。', nextWeekFeedback: '下周继续练习，安排在周二和周四。' });
+    expect((await reopened.json()).review).toMatchObject({
+      summary: summaryResult.summary,
+      weekFeedback: '总结完成的实际工作，并指出进度不足之处。',
+      nextWeekFeedback: '下周继续练习，安排在周二和周四。',
+      nextWeekStart: feedbackResult.nextWeekStart,
+      status: 'draft_generated',
+    });
   }, 300_000);
 });
