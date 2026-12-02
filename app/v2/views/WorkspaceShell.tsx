@@ -27,9 +27,11 @@ import { WeeklyReviewView } from './WeeklyReviewView';
 export function WorkspaceShell({
   session,
   snapshot,
+  memoryMode = false,
 }: {
   session: WorkspaceSession;
   snapshot: WorkspaceSnapshot;
+  memoryMode?: boolean;
 }) {
   const { route, overlay } = snapshot.navigation;
   const [navOpen, setNavOpen] = useState(false);
@@ -49,7 +51,7 @@ export function WorkspaceShell({
     <Separator />
     <div className="flex items-center justify-between px-2 text-xs text-ctp-subtext1"><span>我的长期目标</span><span>{snapshot.goals.length}</span></div>
     <Scroller className="min-h-0 flex-1">{snapshot.goals.map(goal => <Button key={goal.id} variant="ghost" className={`h-auto w-full justify-start py-2 text-left ${(route.view === 'goal' || route.view === 'attribute') && route.goalId === goal.id ? 'border-l-2 border-l-ctp-mauve bg-ctp-crust text-foreground ring-1 ring-inset ring-ctp-surface0' : ''}`} onClick={() => { setNavOpen(false); void session.navigate({ view: 'goal', goalId: goal.id }); }}><Target /><span className="min-w-0"><strong className="block truncate">{goal.title}</strong><small className="text-ctp-subtext1">{goal.attributes.length} 个属性</small></span></Button>)}</Scroller>
-    <Status variant="success"><StatusIndicator /><StatusLabel>已连接 /api/v2</StatusLabel></Status>
+    <Status variant="success"><StatusIndicator /><StatusLabel>{memoryMode ? '前端模拟模式 · 数据仅存内存' : '已连接 /api/v2'}</StatusLabel></Status>
   </div>;
 
   return (

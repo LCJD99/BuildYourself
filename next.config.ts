@@ -4,6 +4,7 @@ const backendOrigin = process.env.V2_BACKEND_ORIGIN?.replace(/\/+$/, '');
 
 const config: NextConfig = {
   agentRules: false,
+  ...(process.env.NEXT_PUBLIC_WORKSPACE_MODE === 'memory' ? { distDir: '.next-frontend' } : {}),
   async rewrites() {
     if (!backendOrigin) return [];
     return {

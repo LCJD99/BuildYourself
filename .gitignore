@@ -1,6 +1,7 @@
 tmp/
 node_modules/
 .next/
+.next-frontend/
 *.tsbuildinfo
 data/
 out/

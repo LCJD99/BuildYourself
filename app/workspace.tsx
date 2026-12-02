@@ -1,7 +1,8 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { createHttpV2Gateway } from './v2/gateway';
+import { createHttpV2Gateway, MemoryV2Adapter } from './v2/gateway';
+import { resolveUserTimeZone, todayInTimeZone, weekStartForDate } from './v2/domain/calendar';
 import { WorkspaceSession, type SessionIndexStorage, type SessionUrlSync, type WorkspaceSnapshot } from './v2/session/workspace-session';
 import { WorkspaceShell } from './v2/views/WorkspaceShell';
 
@@ -32,9 +33,14 @@ export default function Workspace() {
   const [snapshot, setSnapshot] = useState<WorkspaceSnapshot | null>(null);
 
   useEffect(() => {
-    const gateway = createHttpV2Gateway();
+    const memoryMode = process.env.NEXT_PUBLIC_WORKSPACE_MODE === 'memory';
+    const timeZone = resolveUserTimeZone();
+    const today = todayInTimeZone(timeZone);
+    const gateway = memoryMode
+      ? new MemoryV2Adapter({ today, currentWeekStart: weekStartForDate(today), timeZone })
+      : createHttpV2Gateway();
     const created = new WorkspaceSession(gateway, {
-      storage: browserStorage(),
+      storage: memoryMode ? null : browserStorage(),
       urlSync: browserUrlSync(),
     });
     setSession(created);
@@ -72,5 +78,5 @@ export default function Workspace() {
     );
   }
 
-  return <WorkspaceShell session={session} snapshot={snapshot} />;
+  return <WorkspaceShell session={session} snapshot={snapshot} memoryMode={process.env.NEXT_PUBLIC_WORKSPACE_MODE === 'memory'} />;
 }
