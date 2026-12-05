@@ -108,6 +108,16 @@ export function GoalDraftDrawer({
                         <li key={issue}>{issue}</li>
                       ))}
                     </ul>
+                    {draft.clarifyingQuestions.length === 0 && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        disabled={isBusy}
+                        onClick={() => void session.submitGoalDraftInput('请根据已有对话补全目标草稿，包括可评估的目标属性。对于我明确允许你自行假设的信息，请列明暂定假设并供我确认；如果仍需要我决定，请明确提出问题。请说明启用目标后才会生成每周规划。')}
+                      >
+                        让 Agent 完善草稿
+                      </Button>
+                    )}
                   </div>
                 )}
               </Card>
@@ -116,9 +126,27 @@ export function GoalDraftDrawer({
                 {draft.transcript.map((item, index) => (
                   <article className={`rounded-lg p-3 text-sm ${item.role === 'assistant' ? 'bg-muted' : 'border'}`} key={`${item.createdAt}-${index}`}>
                     <span>{item.role === 'assistant' ? 'Agent' : '你'}</span>
-                    <p>{item.message}</p>
+                    <p className="whitespace-pre-wrap">{item.message}</p>
                   </article>
                 ))}
+                {draft.clarifyingQuestions.length > 0 && (
+                  <section className="space-y-2 rounded-lg bg-muted p-3 text-sm" aria-label="待回答的问题">
+                    <strong>待回答的问题</strong>
+                    <ol className="list-decimal space-y-1 pl-5">
+                      {draft.clarifyingQuestions.map((question, index) => <li key={`${index}-${question}`}>{question}</li>)}
+                    </ol>
+                  </section>
+                )}
+                {draft.constraints.status !== 'confirmed' && draft.constraints.items.some(item => item.includes('假设')) && draft.attributes.length > 0 && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={isBusy}
+                    onClick={() => void session.submitGoalDraftInput('我已核对并接受当前草稿中列出的暂定假设和候选目标属性，请确认这些约束并完成草稿。')}
+                  >
+                    接受上述假设和目标属性
+                  </Button>
+                )}
               </div>
             </>
           )}

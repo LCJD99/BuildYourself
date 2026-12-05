@@ -31,6 +31,22 @@ beforeEach(() => {
 });
 
 describe('v0.2 每周规划 PI 适配器', () => {
+  it('模型返回无效 JSON 时请求修正并重新校验', async () => {
+    const corrected = { reply: '已拟定练习。', actions: [{
+      operation: 'add', title: '练习口语', description: '练习介绍。', date: '2026-11-25',
+      goalIds: ['goal-1'], attributeIds: ['attribute-1'],
+    }] };
+    execFile.mockImplementationOnce((_command, _args, _options, callback) => {
+      callback(null, '不是 JSON', ''); return { stdin: { end: stdinEnd } };
+    }).mockImplementationOnce((_command, _args, _options, callback) => {
+      callback(null, JSON.stringify(corrected), ''); return { stdin: { end: stdinEnd } };
+    });
+    const result = await proposeWeeklyPlan({ weekStart: '2026-11-23', goals, currentPlan: null });
+    expect(result.actions).toHaveLength(1);
+    expect(JSON.parse(String(execFile.mock.calls[1][1].at(-1)))).toMatchObject({
+      task: 'repair_weekly_plan_response', previousResponse: '不是 JSON',
+    });
+  });
   it('新增行动的陌生临时 ID 会被丢弃并由服务端重新分配', async () => {
     provide({ reply: '安排一次新练习。', actions: [{
       operation: 'add', id: 'provider-temporary-id', title: '练习听力', description: '听英语播客。',

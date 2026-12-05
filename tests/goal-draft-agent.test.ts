@@ -111,6 +111,28 @@ describe('v0.2 目标澄清 PI 适配器', () => {
       .rejects.toMatchObject({ status: 502, message: expect.stringContaining('约束') });
   });
 
+  it('约束格式无效时请求模型修正，保留限制并重新校验', async () => {
+    const invalid = JSON.stringify({
+      reply: '请确认。',
+      draft: { title: '学习英语', description: '英文项目介绍', constraints: { status: 'needs_clarification', items: [{ description: '每周三次' }] }, attributes: [], clarifyingQuestions: ['什么时候开始？'] },
+    });
+    const corrected = JSON.stringify({
+      reply: '请确认。',
+      draft: { title: '学习英语', description: '英文项目介绍', constraints: { status: 'needs_clarification', items: ['每周三次'] }, attributes: [], clarifyingQuestions: ['什么时候开始？'] },
+    });
+    execFile.mockImplementationOnce((_command, _args, _options, callback) => {
+      callback(null, invalid, ''); return { stdin: { end: stdinEnd } };
+    }).mockImplementationOnce((_command, _args, _options, callback) => {
+      callback(null, corrected, ''); return { stdin: { end: stdinEnd } };
+    });
+
+    const result = await proposeGoalDraft({ message: '我想每周三次练习英语', transcript: [], currentDraft: null });
+    expect(result.draft.constraints?.items).toEqual(['每周三次']);
+    expect(execFile).toHaveBeenCalledTimes(2);
+    const correction = JSON.parse(String(execFile.mock.calls[1][1].at(-1)));
+    expect(correction).toMatchObject({ task: 'repair_goal_draft_format', previousResponse: invalid });
+  });
+
   it('拒绝带有无法识别字段的约束对象，避免静默丢弃约束细节', async () => {
     provide(JSON.stringify({
       reply: '目标草稿已完整。',

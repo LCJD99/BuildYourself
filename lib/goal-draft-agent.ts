@@ -3,7 +3,7 @@ import { GoalDraftError, validateGoalDraftProposal, type GoalDraftProposal, type
 
 export type GoalDraftAgentResult = { reply: string; draft: GoalDraftProposal };
 
-const systemPrompt = `Return one concise JSON object only, no Markdown: {"reply":"中文回复","draft":{"title":"","description":"","constraints":{"status":"needs_clarification","items":[]},"attributes":[{"name":"","description":""}],"clarifyingQuestions":["中文问题"]}}. Reply in Chinese; use only user-provided facts; ask at most three questions. Mark constraints confirmed and clear questions only when enough details are known. Never activate a goal.`;
+const systemPrompt = `Return one concise JSON object only, no Markdown. The object must contain reply (a non-empty Chinese string) and draft (an object). Draft must contain constraints {"status":"needs_clarification","items":[]} and clarifyingQuestions (an array of non-empty strings). Every constraints.items entry must be a non-empty string containing the complete constraint, never an object, array, null, or empty string. Use an empty array if no constraints are known. Draft may contain title and description only when they are non-empty strings, and attributes as an array of objects with non-empty name and description; otherwise omit those fields or use an empty attributes array. Reply in Chinese; distinguish facts from suggestions; ask at most three questions. When the user explicitly asks you to assume missing details, propose reasonable assumptions clearly labeled as provisional in the description and constraints, and propose at least one relevant measurable attribute. If the user has explicitly authorized those assumptions and there are no remaining essential questions, set constraints.status to confirmed and clarifyingQuestions to []; the user still reviews and activates the draft. Otherwise do not treat unconfirmed assumptions as facts or confirmed constraints. Never claim a weekly plan has already been created: it is generated only after the user activates the goal.`;
 
 function promptFor(input: {
   message: string;
@@ -173,5 +173,19 @@ export async function proposeGoalDraft(input: {
   transcript: Array<{ role: 'user' | 'assistant'; message: string }>;
   currentDraft: Omit<GoalDraftV2, 'transcript' | 'updatedAt' | 'state' | 'confirmedGoalId'> | null;
 }): Promise<GoalDraftAgentResult> {
-  return parseAgentResult(await runPi(promptFor(input)));
+  const prompt = promptFor(input);
+  const response = await runPi(prompt);
+  try {
+    return parseAgentResult(response);
+  } catch (error) {
+    if (!(error instanceof GoalDraftError) || error.status !== 502) throw error;
+    const correction = JSON.stringify({
+      task: 'repair_goal_draft_format',
+      originalInput: JSON.parse(prompt),
+      previousResponse: response,
+      validationError: error.message,
+      instruction: '修正返回格式并重新输出完整 JSON。constraints.items 必须是非空字符串数组；title、description 和属性的 name、description 若提供，必须是非空字符串。保留所有已知限制，不得添加用户未提供的事实。',
+    });
+    return parseAgentResult(await runPi(correction));
+  }
 }
