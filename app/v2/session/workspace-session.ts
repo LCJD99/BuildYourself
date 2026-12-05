@@ -74,6 +74,8 @@ export type WorkspaceSnapshot = {
   actionDetails: Record<string, ActionDetail>;
   activeDraft: GoalDraftSnapshot | null;
   draftReply: string | null;
+  pendingDraftMessage: string | null;
+  streamingDraftReply: string;
   draftError: GatewayError | null;
   draftConflictNotice: string | null;
   goalConfirmRecovery: GoalConfirmRecovery | null;
@@ -157,6 +159,8 @@ export class WorkspaceSession {
       actionDetails: {},
       activeDraft: null,
       draftReply: null,
+      pendingDraftMessage: null,
+      streamingDraftReply: '',
       draftError: null,
       draftConflictNotice: null,
       goalConfirmRecovery: null,
@@ -490,13 +494,13 @@ export class WorkspaceSession {
     if (!trimmed) return;
 
     this.updateBusy({ draft: true });
-    this.update({ draftError: null, draftConflictNotice: null });
+    this.update({ draftError: null, draftConflictNotice: null, pendingDraftMessage: trimmed, streamingDraftReply: '' });
 
     try {
       const current = this.snapshot.activeDraft;
       const result = current && current.draft.state === 'draft'
-        ? await this.gateway.sendGoalDraftMessage(current.draft.id, trimmed, current.draft.revision)
-        : await this.gateway.createGoalDraft(trimmed);
+        ? await this.gateway.sendGoalDraftMessage(current.draft.id, trimmed, current.draft.revision, reply => this.update({ streamingDraftReply: reply }))
+        : await this.gateway.createGoalDraft(trimmed, reply => this.update({ streamingDraftReply: reply }));
 
       this.writeStoredDraftId(result.draft.id);
       this.update({
@@ -513,6 +517,7 @@ export class WorkspaceSession {
         this.update({ draftError: gwError });
       }
     } finally {
+      this.update({ pendingDraftMessage: null, streamingDraftReply: '' });
       this.updateBusy({ draft: false });
     }
   }

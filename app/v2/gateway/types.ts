@@ -287,8 +287,8 @@ export type WeeklyReviewFeedbackInput =
 /** Single deep gateway interface hiding v0.2 HTTP transport and DTO quirks. */
 export interface V2Gateway {
   // Goal drafts & goals
-  createGoalDraft(message: string): Promise<GoalDraftResult>;
-  sendGoalDraftMessage(draftId: string, message: string, revision: number): Promise<GoalDraftResult>;
+  createGoalDraft(message: string, onReply?: (reply: string) => void): Promise<GoalDraftResult>;
+  sendGoalDraftMessage(draftId: string, message: string, revision: number, onReply?: (reply: string) => void): Promise<GoalDraftResult>;
   getGoalDraft(draftId: string): Promise<GoalDraftSnapshot>;
   confirmGoalDraft(draftId: string, revision: number): Promise<GoalConfirmationResult>;
   listGoals(): Promise<Goal[]>;

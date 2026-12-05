@@ -265,18 +265,45 @@ export class HttpV2Adapter implements V2Gateway {
     return `timeZone=${encodeURIComponent(this.getTimeZone())}`;
   }
 
-  createGoalDraft(message: string): Promise<GoalDraftResult> {
-    return this.request<GoalDraftResult>('/goal-drafts', {
-      method: 'POST',
-      body: JSON.stringify({ message }),
+  private async streamDraft(path: string, body: unknown, onReply?: (reply: string) => void): Promise<GoalDraftResult> {
+    const response = await this.fetchFn(`${this.baseUrl}${path}`, {
+      method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json', Accept: 'application/x-ndjson' },
+      body: JSON.stringify(body),
     });
+    if (!response.ok) {
+      const payload = await response.json().catch(() => null);
+      throw gatewayErrorFromHttp(response.status, payload);
+    }
+    if (!response.body) throw new Error('响应流不可用。');
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    let result: GoalDraftResult | undefined;
+    while (true) {
+      const chunk = await reader.read();
+      buffer += decoder.decode(chunk.value, { stream: !chunk.done });
+      const lines = buffer.split('\n');
+      buffer = lines.pop() ?? '';
+      if (chunk.done && buffer) { lines.push(buffer); buffer = ''; }
+      for (const line of lines) {
+        if (!line) continue;
+        const event = JSON.parse(line);
+        if (event.type === 'reply') onReply?.(event.reply);
+        else if (event.type === 'result') result = event.result;
+        else if (event.type === 'error') throw gatewayErrorFromHttp(event.status, event);
+      }
+      if (chunk.done) break;
+    }
+    if (!result) throw new Error('目标草稿响应未完成，请重试。');
+    return result;
   }
 
-  sendGoalDraftMessage(draftId: string, message: string, revision: number): Promise<GoalDraftResult> {
-    return this.request<GoalDraftResult>(`/goal-drafts/${encodeURIComponent(draftId)}/messages`, {
-      method: 'POST',
-      body: JSON.stringify({ message, revision }),
-    });
+  createGoalDraft(message: string, onReply?: (reply: string) => void): Promise<GoalDraftResult> {
+    return this.streamDraft('/goal-drafts', { message }, onReply);
+  }
+
+  sendGoalDraftMessage(draftId: string, message: string, revision: number, onReply?: (reply: string) => void): Promise<GoalDraftResult> {
+    return this.streamDraft(`/goal-drafts/${encodeURIComponent(draftId)}/messages`, { message, revision }, onReply);
   }
 
   getGoalDraft(draftId: string): Promise<GoalDraftSnapshot> {

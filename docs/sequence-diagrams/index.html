@@ -1,0 +1,1221 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BuildYourself · 用户操作流程图</title>
+<style>
+  :root {
+    --bg: #f5f6fa;
+    --panel: #ffffff;
+    --ink: #1b1f2e;
+    --muted: #5d667c;
+    --line: #dfe3ec;
+    --accent: #4657d0;
+    --accent-soft: #eceffc;
+    --code: #f1f3f8;
+    --note-fill: #fff8e2;
+    --note-stroke: #dcc067;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #12141a;
+      --panel: #1a1d25;
+      --ink: #e7eaf3;
+      --muted: #9aa3b9;
+      --line: #2c313d;
+      --accent: #8fa3ff;
+      --accent-soft: #232944;
+      --code: #222632;
+      --note-fill: #2e2a19;
+      --note-stroke: #6f5d24;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font: 14px/1.6 -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+  }
+  button { font: inherit; }
+
+  header.top {
+    position: sticky; top: 0; z-index: 20;
+    display: flex; flex-wrap: wrap; gap: 10px 20px; align-items: center; justify-content: space-between;
+    padding: 12px 24px;
+    background: var(--panel);
+    border-bottom: 1px solid var(--line);
+  }
+  header.top h1 { margin: 0; font-size: 17px; }
+  header.top p { margin: 2px 0 0; color: var(--muted); font-size: 12.5px; }
+  .search {
+    border: 1px solid var(--line); background: var(--bg); color: var(--ink);
+    border-radius: 8px; padding: 7px 12px; min-width: 220px; font: inherit; font-size: 13px;
+  }
+  .search:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+  .layout {
+    display: grid;
+    grid-template-columns: 264px minmax(0, 1fr);
+    gap: 20px;
+    padding: 20px 24px 32px;
+    align-items: start;
+  }
+  @media (max-width: 900px) {
+    .layout { grid-template-columns: minmax(0, 1fr); }
+    aside.nav { position: static; max-height: none; }
+  }
+
+  aside.nav {
+    position: sticky; top: 74px;
+    max-height: calc(100vh - 94px);
+    overflow: auto;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 12px;
+  }
+  aside.nav h2 { margin: 2px 4px 8px; font-size: 11.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+  aside.nav .group { margin: 12px 4px 4px; font-size: 12px; font-weight: 700; color: var(--muted); }
+  aside.nav button {
+    display: flex; gap: 8px; align-items: baseline; width: 100%;
+    padding: 6px 8px; margin: 1px 0;
+    border: none; border-radius: 8px; background: transparent; color: var(--ink);
+    text-align: left; font-size: 13px; cursor: pointer;
+  }
+  aside.nav button:hover { background: var(--accent-soft); }
+  aside.nav button.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+  aside.nav .empty { padding: 8px; color: var(--muted); font-size: 12.5px; }
+  .tag {
+    flex: none;
+    display: inline-grid; place-items: center; min-width: 22px; height: 20px; padding: 0 5px;
+    border-radius: 5px; background: var(--accent-soft); color: var(--accent);
+    font: 700 11px ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+
+  main { min-width: 0; }
+  section.card {
+    display: none;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 20px 22px;
+  }
+  section.card.active { display: block; }
+  .card-head { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 6px; }
+  .card-head h2 { margin: 0; font-size: 18px; }
+  .pager { margin-left: auto; display: flex; gap: 6px; }
+  .pager button {
+    border: 1px solid var(--line); background: var(--bg); color: var(--ink);
+    border-radius: 7px; padding: 4px 10px; font-size: 12.5px; cursor: pointer;
+  }
+  .pager button:hover:not(:disabled) { background: var(--accent-soft); color: var(--accent); }
+  .pager button:disabled { opacity: .45; cursor: default; }
+  .lead { margin: 0 0 14px; color: var(--muted); }
+
+  dl.meta { display: flex; flex-direction: column; gap: 8px; margin: 0 0 16px; font-size: 13px; }
+  dl.meta > div { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 4px 14px; align-items: start; }
+  dl.meta dt { color: var(--muted); font-weight: 600; }
+  dl.meta dd { margin: 0; min-width: 0; }
+  dl.meta ul { margin: 0; padding-left: 18px; }
+  dl.meta li { margin: 2px 0; }
+
+  .seq-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); padding: 6px; }
+  .seq { display: block; }
+  .seq text { font-family: inherit; }
+  .seq .p-box { fill: var(--panel); stroke: var(--line); }
+  .seq .p-name { font-size: 13px; font-weight: 600; fill: var(--ink); }
+  .seq .p-sub { font-size: 11px; fill: var(--muted); }
+  .seq .actor { stroke: var(--ink); fill: none; stroke-width: 1.4; }
+  .seq .life { stroke: var(--line); stroke-dasharray: 4 4; }
+  .seq .frame-box { fill: var(--accent-soft); fill-opacity: .38; stroke: var(--accent); stroke-opacity: .45; }
+  .seq .frame-op { fill: var(--accent); font-size: 11px; font-weight: 700; }
+  .seq .frame-label { fill: var(--muted); font-size: 11px; }
+  .seq .frame-sep { stroke: var(--accent); stroke-opacity: .45; stroke-dasharray: 5 4; }
+  .seq .msg-line { stroke: var(--ink); stroke-width: 1.3; fill: none; }
+  .seq .msg-line.dashed { stroke: var(--muted); stroke-dasharray: 5 4; }
+  .seq .msg-label { font-size: 13px; fill: var(--ink); }
+  .seq .note-box { fill: var(--note-fill); stroke: var(--note-stroke); }
+  .seq .note-text { font-size: 13px; fill: var(--ink); }
+  .seq .arrow-solid { fill: var(--ink); }
+  .seq .arrow-open-muted { stroke: var(--muted); fill: none; stroke-width: 1.3; }
+
+  table.grid { width: 100%; border-collapse: collapse; font-size: 13px; }
+  table.grid th, table.grid td { text-align: left; vertical-align: top; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+  table.grid th { color: var(--muted); font-weight: 600; white-space: nowrap; }
+  table.grid tr:last-child td { border-bottom: none; }
+  table.grid button.link {
+    border: none; background: none; padding: 0; color: var(--accent); cursor: pointer; text-align: left; font-size: 13px;
+  }
+  table.grid button.link:hover { text-decoration: underline; }
+  .table-wrap { overflow-x: auto; }
+  .sub { margin: 18px 0 8px; font-size: 14px; }
+
+  .legend { display: flex; flex-wrap: wrap; gap: 12px 22px; font-size: 13px; color: var(--muted); }
+  .legend span { display: inline-flex; align-items: center; gap: 8px; }
+  .swatch { display: inline-block; width: 34px; height: 0; border-top: 2px solid var(--ink); }
+  .swatch.dashed { border-top: 2px dashed var(--muted); }
+  .swatch.frame { height: 16px; border: 1px solid var(--accent); background: var(--accent-soft); border-radius: 3px; }
+  .swatch.note { height: 16px; border: 1px solid var(--note-stroke); background: var(--note-fill); border-radius: 3px; }
+
+  .nojs { margin: 20px 24px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div>
+    <h1>BuildYourself · 用户操作流程图</h1>
+    <p>左侧选择功能，右侧展示这条流程里你点什么、会看到什么、Agent 做什么。</p>
+  </div>
+  <input class="search" id="search" type="search" placeholder="筛选功能…" aria-label="筛选流程">
+</header>
+
+<div class="layout">
+  <aside class="nav" id="nav" aria-label="功能目录"></aside>
+  <main id="content">
+    <noscript><div class="nojs">本页的流程图由内联脚本绘制，需要启用 JavaScript 才能查看。</div></noscript>
+  </main>
+</div>
+
+<script>
+"use strict";
+
+/* ============================================================
+ * 1. 参与者与步骤构造器
+ * ============================================================ */
+
+const ACTORS = {
+  user:  { name: "用户", actor: true },
+  ui:    { name: "界面", sub: "页面 · 抽屉 · 弹窗" },
+  sys:   { name: "系统后台", sub: "保存 · 校验 · 生成" },
+  agent: { name: "Agent", sub: "澄清 · 评估 · 规划" },
+};
+
+const M = (from, to, label) => ({ kind: "msg", from, to, label, type: "sync" });
+const R = (from, to, label) => ({ kind: "msg", from, to, label, type: "return" });
+const S = (p, label) => ({ kind: "msg", from: p, to: p, label, type: "self" });
+const N = (over, text) => ({ kind: "note", over, text });
+const ALT = (branches) => ({ kind: "frag", op: "alt", branches });
+const LOOP = (label, steps) => ({ kind: "frag", op: "loop", label, steps });
+const OPT = (label, steps) => ({ kind: "frag", op: "opt", label, steps });
+
+const U = "user", UI = "ui", SYS = "sys", AG = "agent";
+
+/* ============================================================
+ * 2. 流程数据（用户操作层面）
+ * ============================================================ */
+
+const DIAGRAMS = [
+  {
+    id: "bootstrap",
+    tag: "A",
+    group: "开始使用",
+    title: "打开应用并恢复上次状态",
+    lead: "每次打开或刷新页面，应用都会重新读取你的目标、规划、反馈和复盘，不依赖之前的聊天记录。",
+    entry: "浏览器打开应用首页",
+    result: "今日行动清单、左侧导航、本周规划状态；有未确认草稿时顶部出现「继续目标草稿」。",
+    points: [
+      "页面加载时并行读取目标、本周规划、本月与今天的安排；某一项读取失败不会卡住整个页面。",
+      "草稿只记一个编号在本机；如果草稿已经启用或读不到，会自动清掉这个编号。",
+      "最近记录过的杂项会显示在今日页底部。",
+    ],
+    participants: [U, UI, SYS],
+    steps: [
+      M(U, UI, "打开应用首页"),
+      S(UI, "显示「正在初始化工作空间…」"),
+      M(UI, SYS, "请求已启用目标、本周规划、本月有行动的日期、今天的行动"),
+      R(SYS, UI, "返回各项数据（同时进行，某一项失败不影响其他）"),
+      S(UI, "显示今日行动清单、导航与本周规划状态"),
+      OPT("上次有未确认的目标草稿", [
+        M(UI, SYS, "按记住的草稿编号取回草稿"),
+        R(SYS, UI, "草稿内容与版本号"),
+        S(UI, "顶部按钮变为「继续目标草稿（vN）」，点开可接着聊"),
+      ]),
+      OPT("本机记有最近的杂项记录", [
+        M(UI, SYS, "取回这些杂项的原始反馈与评价"),
+        S(UI, "今日页底部显示「最近杂项记录」"),
+      ]),
+      N([UI, SYS], "刷新或重开页面后，目标、规划、反馈、复盘都能重新看到"),
+    ],
+  },
+  {
+    id: "goal-create",
+    tag: "B",
+    group: "长期目标",
+    title: "用一句话说出你想做的长期目标",
+    lead: "你只需要描述想法，Agent 会帮你梳理目标描述、关键约束和用来评价成长的属性。",
+    entry: "左侧「新建长期目标」→ 输入一句话 → 「发送 →」",
+    result: "目标草稿卡片、Agent 的追问、状态「待澄清」以及「确认前仍需处理」清单。",
+    points: [
+      "这一轮只是草稿，Agent 不会替你启用目标。",
+      "草稿会保存下来，关掉页面也能接着聊。",
+      "Agent 暂时不可用时会提示错误，这一轮不保存，可以直接重试。",
+    ],
+    participants: [U, UI, SYS, AG],
+    steps: [
+      M(U, UI, "点击「新建长期目标」"),
+      S(UI, "打开「长期目标澄清」抽屉，提示用一句话描述目标，并给出两个示例"),
+      M(U, UI, "输入「我想学英语，希望 3 个月后能在项目会上用英文汇报」，点「发送 →」"),
+      S(UI, "按钮变为「处理中…」，输入框暂时不可用"),
+      M(UI, SYS, "提交这句话"),
+      M(SYS, AG, "请 Agent 梳理目标"),
+      R(AG, SYS, "目标名称、描述、约束、候选属性，以及需要你回答的问题"),
+      S(SYS, "保存为草稿 v1"),
+      R(SYS, UI, "草稿、Agent 回复与待处理项"),
+      S(UI, "显示草稿卡片、对话记录与追问，状态标为「待澄清」"),
+      ALT([
+        ["Agent 暂时不可用", [
+          S(UI, "显示错误提示，这一轮不保存，输入内容保留，可直接重试"),
+        ]],
+      ]),
+    ],
+  },
+  {
+    id: "goal-clarify",
+    tag: "C",
+    group: "长期目标",
+    title: "多轮回答追问，把目标讲清楚",
+    lead: "Agent 只追问会改变计划的内容；每回答一轮，草稿就更新一版，直到可以启用。",
+    entry: "目标澄清抽屉的输入框 → 「发送 →」",
+    result: "草稿版本号加一，状态从「待澄清」变为「可确认启用」，「确认并启用」按钮亮起。",
+    points: [
+      "每一轮都会带上之前的对话和当前草稿，Agent 不会失忆。",
+      "你也可以直接说要改什么，比如「把期限改成半年」。",
+      "如果草稿在别处已经被更新，页面会自动取回最新版本并提示你核对。",
+    ],
+    participants: [U, UI, SYS, AG],
+    steps: [
+      LOOP("还有待澄清的问题，或者你想修改", [
+        M(U, UI, "在输入框回答追问或说明要改的地方，点「发送 →」"),
+        S(UI, "按钮变为「处理中…」"),
+        M(UI, SYS, "提交这句话和当前草稿版本号"),
+        M(SYS, AG, "把此前对话与当前草稿一起交给 Agent"),
+        R(AG, SYS, "更新后的草稿与回复"),
+        S(SYS, "保存为新版本 vN+1"),
+        R(SYS, UI, "新草稿、回复与剩余待处理项"),
+        S(UI, "刷新草稿卡片与对话记录，版本号加一"),
+        ALT([
+          ["草稿已被别处更新", [
+            S(UI, "自动取回最新版本，提示「已自动拉取最新版本（vN），请核对后再提交」"),
+          ]],
+          ["Agent 暂时不可用", [
+            S(UI, "显示错误，这一轮不保存，可直接重试"),
+          ]],
+        ]),
+      ]),
+      S(UI, "待处理项清空后，状态变为「可确认启用」，启用按钮可点"),
+    ],
+  },
+  {
+    id: "goal-confirm",
+    tag: "D",
+    group: "长期目标",
+    title: "确认并启用目标，同时拿到第一周规划",
+    lead: "核对无误后启用目标，系统马上请 Agent 安排这一周要做的行动。",
+    entry: "目标澄清抽屉「确认并启用（vN）」",
+    result: "目标进入「长期目标」列表，本周规划草稿出现在「每周规划」页。",
+    points: [
+      "启用前会检查：名称、描述、约束已确认、至少一个属性、没有待澄清问题。",
+      "目标启用和首周规划是两件事：规划没生成出来，目标依然算已启用。",
+      "规划生成失败时会给出「重试生成首周规划」按钮，不会让你重做目标。",
+    ],
+    participants: [U, UI, SYS, AG],
+    steps: [
+      M(U, UI, "点击「确认并启用（vN）」"),
+      S(UI, "按钮变为「启用中…」"),
+      M(UI, SYS, "提交要确认的版本号"),
+      ALT([
+        ["草稿还有缺口", [
+          R(SYS, UI, "返回仍需处理的事项"),
+          S(UI, "显示「确认前仍需处理」清单，按钮保持不可点"),
+        ]],
+        ["草稿已通过检查", [
+          S(SYS, "启用目标，并建立它的各个属性（进度从 0 开始）"),
+          M(SYS, AG, "请 Agent 安排本周行动"),
+          R(AG, SYS, "本周的行动清单：每项行动关联目标与属性，并排到某一天"),
+          S(SYS, "保存为本周规划草稿 v1"),
+          R(SYS, UI, "目标已启用 + 首周规划生成状态"),
+          M(UI, SYS, "刷新目标列表与本周规划"),
+          ALT([
+            ["规划已生成", [
+              S(UI, "清掉本地草稿记录，自动跳到「每周规划」并展示本周草稿"),
+            ]],
+            ["规划还在生成", [
+              S(UI, "显示「正在生成规划…」，生成完成后自动刷新"),
+            ]],
+            ["规划生成失败", [
+              S(UI, "提示「长期目标已启用，首周规划生成失败」，并给出「重试生成首周规划」按钮"),
+            ]],
+          ]),
+        ]],
+      ]),
+    ],
+  },
+  {
+    id: "goal-plan-retry",
+    tag: "E",
+    group: "长期目标",
+    title: "首周规划没生成出来时重试",
+    lead: "目标已经启用，只是规划没成功；重试会沿用同一个目标，不会重复创建。",
+    entry: "提示条上的「重试生成首周规划」或「沿用已启用目标重试生成」",
+    result: "本周规划草稿出现，页面跳到「每周规划」。",
+    points: [
+      "重试不会影响已启用的目标。",
+      "再失败时会显示原因，可以继续重试。",
+    ],
+    participants: [U, UI, SYS, AG],
+    steps: [
+      M(U, UI, "点击「重试生成首周规划」"),
+      S(UI, "按钮变为「重试生成中…」"),
+      M(UI, SYS, "请求重新生成本周规划"),
+      M(SYS, AG, "请 Agent 重新安排本周行动"),
+      R(AG, SYS, "本周行动清单"),
+      S(SYS, "保存为新的草稿版本"),
+      R(SYS, UI, "生成成功与规划内容"),
+      M(UI, SYS, "刷新本周规划"),
+      S(UI, "去掉失败提示，跳到「每周规划」并展示草稿"),
+      ALT([
+        ["再次失败", [
+          R(SYS, UI, "失败原因"),
+          S(UI, "显示原因，目标仍是已启用，可以继续重试"),
+        ]],
+      ]),
+    ],
+  },
+  {
+    id: "plan-adjust",
+    tag: "F",
+    group: "每周规划",
+    title: "用自然语言调整周规划草稿",
+    lead: "觉得安排不合适，直接说；Agent 只改你提到的地方，没提到的行动保持原样。",
+    entry: "每周规划页底部输入框 → 「提交调整意见」",
+    result: "新草稿版本与 Agent 的说明；页面上同时有「待确认草稿」和「当前生效规划」两个标签可切换。",
+    points: [
+      "每一版都会记下你当时的原话和 Agent 的回复。",
+      "调整只动草稿，已经生效的规划不受影响。",
+      "如果草稿在别处已更新，页面会刷新并提示你再看一眼。",
+    ],
+    participants: [U, UI, SYS, AG],
+    steps: [
+      M(U, UI, "在「用自然语言调整本版周规划」里写意见，例如「把英文练习挪到周三」，点「提交调整意见」"),
+      S(UI, "按钮变为「调整中…」"),
+      M(UI, SYS, "提交意见和当前版本号"),
+      M(SYS, AG, "把当前草稿和你的意见交给 Agent"),
+      R(AG, SYS, "需要新增或改动的行动"),
+      S(SYS, "保存为新版本 vN+1，没提到的行动原样保留"),
+      R(SYS, UI, "新草稿与 Agent 说明"),
+      M(UI, SYS, "重新读取本周规划"),
+      S(UI, "展示新草稿和 Agent 说明；生效版仍可切换查看"),
+      ALT([
+        ["草稿已被别处更新", [
+          S(UI, "自动刷新，提示「已为你刷新最新规划版本」"),
+        ]],
+      ]),
+    ],
+  },
+  {
+    id: "plan-confirm",
+    tag: "G",
+    group: "每周规划",
+    title: "确认周规划生效",
+    lead: "确认之后，这一版才成为本周真正的安排，并出现在今日行动和进度日历里。",
+    entry: "每周规划页「确认并生效（vN）」",
+    result: "草稿消失，只剩「已生效规划 vN」；今日行动与进度日历出现这些行动。",
+    points: [
+      "确认之前，草稿不会出现在今日行动和日历中。",
+      "如果在你确认前草稿又变了，页面会刷新并请你再确认一次。",
+      "生效后行动标题可以点击，进入行动详情。",
+    ],
+    participants: [U, UI, SYS],
+    steps: [
+      M(U, UI, "核对草稿后点击「确认并生效（vN）」"),
+      S(UI, "按钮变为「确认中…」"),
+      M(UI, SYS, "提交要确认的版本号"),
+      S(SYS, "把这一版设为本周生效规划，替换旧的生效版本"),
+      R(SYS, UI, "生效结果"),
+      S(UI, "草稿消失，显示「已生效规划 vN」"),
+      M(UI, SYS, "刷新今天和本月、相关月份的日历"),
+      S(UI, "今日行动与进度日历出现这些行动"),
+      M(U, UI, "点击某个行动标题"),
+      S(UI, "进入行动详情"),
+      ALT([
+        ["版本在你确认前变了", [
+          S(UI, "刷新最新版本，提示「已刷新最新版本，请再次确认」"),
+        ]],
+      ]),
+    ],
+  },
+  {
+    id: "today-calendar",
+    tag: "H",
+    group: "今日与日历",
+    title: "查看今天要做什么，以及进度日历",
+    lead: "今天的清单来自已确认的周规划，加上当天有收益的计划外事情；日历按月标出哪些天有行动。",
+    entry: "导航「今日行动」或「进度日历」；点击日期、切换月份",
+    result: "今日清单（来源、目标、完成度）、本月有行动的日期标记、所选日期的行动详情。",
+    points: [
+      "同一项行动就算关联多个目标，当天也只显示一条。",
+      "只显示已确认的安排和有收益的计划外行动；草稿和杂项不出现。",
+      "系统只给日期，不安排具体时刻，什么时候做由你决定。",
+    ],
+    participants: [U, UI, SYS],
+    steps: [
+      M(U, UI, "点击导航「今日行动」"),
+      M(UI, SYS, "请求今天的行动"),
+      S(SYS, "汇总已确认规划里排到今天的行动，加上今天有收益的计划外行动，并补上最新完成度"),
+      R(SYS, UI, "今天的行动列表"),
+      S(UI, "显示清单：计划内/计划外标签、目标徽标、完成度圆环；顶部显示目标数、今日完成数、本周规划状态"),
+      M(U, UI, "点击导航「进度日历」，或用 ‹ › 切换月份"),
+      M(UI, SYS, "请求该月哪些日期有行动"),
+      R(SYS, UI, "有行动的日期"),
+      S(UI, "月历上标出「有行动」，今天带下划线"),
+      M(U, UI, "点击某一天"),
+      M(UI, SYS, "请求这一天的行动"),
+      R(SYS, UI, "当天的行动（跨多个目标的同一行动只返回一条）"),
+      S(UI, "显示当天行动详情；计划内行动带「反馈」入口，并有「＋ 补报这天的计划外事情」"),
+    ],
+  },
+  {
+    id: "feedback-planned",
+    tag: "I",
+    group: "行动反馈",
+    title: "告诉 Agent 一项计划内行动做得怎么样",
+    lead: "不用打勾，用一句话说完成情况；Agent 评估完成度和把握程度，并算出对属性的贡献。",
+    entry: "今日行动 / 进度日历 / 行动详情的「反馈进展」→ 填写 → 「提交反馈 →」",
+    result: "评估结果卡片：完成度、置信度、Agent 的简短评价，以及每条属性的贡献（本次 +多少、累计多少）。",
+    points: [
+      "部分完成也会产生贡献。",
+      "只把超出已有累计的部分计入进度，不会重复计分。",
+      "提交失败时内容会保留，按钮变成「重试提交 →」，直接重试不会重复计分。",
+    ],
+    participants: [U, UI, SYS, AG],
+    steps: [
+      M(U, UI, "点击「反馈进展」"),
+      S(UI, "打开反馈弹窗，标题为「反馈：<行动名>」，发生日期默认今天"),
+      M(U, UI, "用自然语言描述完成情况，确认或修改「实际发生日期」，点「提交反馈 →」"),
+      S(UI, "按钮变为「评估保存中…」"),
+      M(UI, SYS, "提交内容、行动、发生日期"),
+      S(SYS, "确认这是已确认规划里的行动，并取回它各属性已经计入的贡献"),
+      M(SYS, AG, "把行动、相关目标属性和你的描述交给 Agent"),
+      R(AG, SYS, "完成度、置信度、简短评价、各属性的贡献"),
+      S(SYS, "保存反馈，只把超出已有累计的部分计入属性进度"),
+      R(SYS, UI, "评估结果与本次贡献"),
+      S(UI, "显示结果卡片：完成度、置信度、Agent 评价、每条属性贡献"),
+      M(UI, SYS, "刷新今日安排、日历、目标进度和行动详情"),
+      ALT([
+        ["提交失败", [
+          S(UI, "显示错误，按钮变为「重试提交 →」，内容保留"),
+        ]],
+      ]),
+    ],
+  },
+  {
+    id: "feedback-cross-week",
+    tag: "J",
+    group: "行动反馈",
+    title: "同一项行动跨周继续做，再反馈一次",
+    lead: "没做完的行动会延续到下周，还是同一项行动；继续反馈时只补上新增的部分。",
+    entry: "行动详情「提交 / 追加反馈」，或今日/日历里同一行动的「反馈」",
+    result: "行动详情的反馈历史多出一条记录，并显示这次新增的贡献。",
+    points: [
+      "延续的行动在下一周和其他行动一样对待。",
+      "如果这次的评估不高于已有累计，就不产生新的贡献，进度不变。",
+      "行动详情里会列出它出现过哪些周。",
+    ],
+    participants: [U, UI, SYS, AG],
+    steps: [
+      M(U, UI, "对延续到本周的同一项行动点击「提交 / 追加反馈」"),
+      M(U, UI, "描述这一周的完成情况并提交"),
+      M(UI, SYS, "提交内容与同一项行动"),
+      S(SYS, "认出这是同一项行动，并读取之前已经计入的贡献"),
+      M(SYS, AG, "带着已有累计请 Agent 重新评估"),
+      R(AG, SYS, "新的完成度、置信度与贡献"),
+      S(SYS, "只把超出之前累计的部分计入属性进度"),
+      R(SYS, UI, "这次新增的贡献与新的累计值"),
+      S(UI, "反馈历史里新增一条记录，显示各自的完成度、置信度与贡献"),
+      ALT([
+        ["新的评估不高于已有累计", [
+          S(UI, "本次不显示属性贡献，进度保持不变"),
+        ]],
+      ]),
+    ],
+  },
+  {
+    id: "feedback-unplanned",
+    tag: "K",
+    group: "行动反馈",
+    title: "记录计划之外做的事",
+    lead: "不用先选目标，直接说做了什么；Agent 判断它对已有目标有没有帮助。",
+    entry: "今日行动「自然语言反馈 / 补充事情」，或日历「＋ 补报这天的计划外事情」",
+    result: "有收益：记为计划外行动并计入属性贡献，出现在对应日期的清单和日历里；没收益：记为杂项，只在今日页「最近杂项记录」里。",
+    points: [
+      "是否算作对目标有帮助由 Agent 判断，你不用先选目标。",
+      "杂项会保留原话和评价，但不会抬高任何属性进度。",
+      "可以补报前几天做的事，选好实际发生日期即可。",
+    ],
+    participants: [U, UI, SYS, AG],
+    steps: [
+      M(U, UI, "点击「自然语言反馈 / 补充事情」或「＋ 补报这天的计划外事情」"),
+      S(UI, "打开弹窗「告诉 Agent 你完成了什么」，说明无需预先选目标"),
+      M(U, UI, "描述做的事情，选择实际发生日期，点「提交反馈 →」"),
+      M(UI, SYS, "提交内容与发生日期"),
+      M(SYS, AG, "把你所有已启用的目标和属性交给 Agent 判断"),
+      R(AG, SYS, "完成度、置信度、评价，以及对哪些属性有收益"),
+      ALT([
+        ["对目标属性有收益", [
+          S(SYS, "保存为计划外行动，并计入相应属性的贡献"),
+          R(SYS, UI, "计划外行动与贡献"),
+          S(UI, "显示「计划外行动（已关联属性）」和贡献；它出现在所选日期的清单与日历里"),
+        ]],
+        ["没有属性收益", [
+          S(SYS, "保存为杂项，不改变任何属性进度"),
+          R(SYS, UI, "杂项记录与评价"),
+          S(UI, "显示「杂项记录（属性进度不变）」，并加入今日页的「最近杂项记录」"),
+        ]],
+      ]),
+      M(UI, SYS, "刷新目标进度与相关日期的清单、日历"),
+    ],
+  },
+  {
+    id: "feedback-retry",
+    tag: "L",
+    group: "行动反馈",
+    title: "提交失败后直接重试",
+    lead: "同一次提交重发不会重复计分；改了内容再提交才会当作新的反馈。",
+    entry: "反馈弹窗里的「重试提交 →」",
+    result: "显示已保存的结果，并标注「幂等重试命中已保存结果」。",
+    points: [
+      "重试时页面会沿用上一次的提交标识。",
+      "同一次提交重复发送不会重复增加属性进度。",
+    ],
+    participants: [U, UI, SYS],
+    steps: [
+      M(U, UI, "提交反馈时遇到网络错误"),
+      S(UI, "显示错误，按钮变为「重试提交 →」，内容保留"),
+      M(U, UI, "不改内容，直接点「重试提交 →」"),
+      S(UI, "沿用上一次的提交标识再次提交"),
+      M(UI, SYS, "提交同样的内容与标识"),
+      S(SYS, "发现这是同一次提交，直接取回已保存的结果"),
+      R(SYS, UI, "已保存的结果，并标明是重试命中"),
+      S(UI, "显示结果并标注「幂等重试命中已保存结果」，不会重复计分"),
+      ALT([
+        ["你改了内容再提交", [
+          S(UI, "生成新的提交标识，按新的反馈处理"),
+        ]],
+      ]),
+    ],
+  },
+  {
+    id: "trace",
+    tag: "M",
+    group: "追溯进度",
+    title: "看目标进度，并追溯它是怎么来的",
+    lead: "从目标一路点到属性、贡献记录和具体行动，弄清楚每一分进度来自哪次行动。",
+    entry: "导航「长期目标」→ 目标卡片 → 属性「追溯贡献来源」→ 某条贡献记录",
+    result: "目标总览、目标详情、属性的贡献时间线，以及行动详情与它的全部反馈历史。",
+    points: [
+      "属性进度不是黑箱数字，每一笔都能追到行动和当时的反馈。",
+      "贡献记录会显示增量、累计值、完成度、置信度、发生日期、你的原话和 Agent 评价。",
+      "在行动详情里可以继续追加反馈，也可以点贡献跳回属性页。",
+    ],
+    participants: [U, UI, SYS],
+    steps: [
+      M(U, UI, "点击导航「长期目标」"),
+      M(UI, SYS, "请求已启用的目标"),
+      R(SYS, UI, "目标及其属性进度"),
+      S(UI, "显示目标总览：属性数、平均进度、各属性进度、约束"),
+      M(U, UI, "点击某个目标卡片"),
+      M(UI, SYS, "请求这个目标的详情"),
+      R(SYS, UI, "描述、原始意图、约束与各属性进度"),
+      S(UI, "显示目标详情与属性进度条"),
+      M(U, UI, "点击某个属性的「追溯贡献来源」"),
+      M(UI, SYS, "请求这个属性的全部贡献记录"),
+      R(SYS, UI, "每笔贡献及其来源行动、反馈与评价"),
+      S(UI, "显示累计进度、记录数、关联行动数，以及贡献时间线"),
+      M(U, UI, "点击某条贡献记录"),
+      M(UI, SYS, "请求对应行动的详情"),
+      R(SYS, UI, "行动来源、安排与发生日期、跨周周次、完成度、全部反馈与贡献"),
+      S(UI, "显示行动详情；可「提交 / 追加反馈」，或点贡献跳回属性页"),
+    ],
+  },
+  {
+    id: "review-summary",
+    tag: "N",
+    group: "周复盘",
+    title: "让 Agent 总结这一周",
+    lead: "复盘只针对已经确认的周规划；Agent 会把计划内行动、计划外行动和杂项一起汇总。",
+    entry: "导航「周复盘」→ 用 ‹ › 选周 → 「生成本周总结 →」",
+    result: "本周工作总结，步骤条进入「反馈意见」，状态为「等待你的意见」。",
+    points: [
+      "总结会区分有收益的计划外行动和没收益的杂项。",
+      "这一周还没有已确认的规划时，会提示先确认规划。",
+      "已经生成过总结的周，直接显示保存的内容。",
+    ],
+    participants: [U, UI, SYS, AG],
+    steps: [
+      M(U, UI, "点击导航「周复盘」，用 ‹ › 选择要复盘的周"),
+      M(UI, SYS, "查询这一周是否已有复盘"),
+      ALT([
+        ["还没有复盘", [
+          S(UI, "显示「该周尚未生成复盘」和「生成本周总结」按钮"),
+          M(U, UI, "点击「生成本周总结 →」"),
+          S(UI, "按钮变为「生成总结中…」"),
+          M(UI, SYS, "请求生成总结"),
+          S(SYS, "汇总本周已确认规划、每项行动的最新完成度与反馈、计划外行动与杂项"),
+          M(SYS, AG, "请 Agent 总结本周"),
+          R(AG, SYS, "本周工作总结"),
+          S(SYS, "保存总结，状态为等待你的意见"),
+          R(SYS, UI, "总结内容"),
+          S(UI, "显示总结，步骤条进入「反馈意见」"),
+        ]],
+        ["已经有复盘", [
+          R(SYS, UI, "已保存的总结、意见与下周草稿引用"),
+          S(UI, "直接显示这些内容"),
+        ]],
+        ["这一周没有已确认的规划", [
+          S(UI, "提示需要先确认该周的每周规划"),
+        ]],
+      ]),
+    ],
+  },
+  {
+    id: "review-feedback",
+    tag: "O",
+    group: "周复盘",
+    title: "提交复盘意见，生成下周规划草稿",
+    lead: "说说你对本周的感受和对下周的安排要求；没做完的行动会沿用原来的编号排进下周。",
+    entry: "周复盘页两栏意见 → 「提交意见并生成下周草稿 →」",
+    result: "步骤条进入「调整并确认下周规划」，显示已保存的两段意见、草稿版本号和「前往调整并确认下周规划 →」。",
+    points: [
+      "提交意见不等于下周规划已经生效，还要到每周规划里确认。",
+      "没反馈或没做完的行动都会延续到下周，不会因为换周丢掉。",
+      "在确认下周规划之前，本周已确认的规划仍然可以回看。",
+    ],
+    participants: [U, UI, SYS, AG],
+    steps: [
+      M(U, UI, "填写「对本周规划与执行的意见」和「对下周规划的建议与约束」，点「提交意见并生成下周草稿 →」"),
+      S(UI, "按钮变为「生成下周草稿中…」"),
+      M(UI, SYS, "提交两段意见"),
+      S(SYS, "保存意见，找出本周没做完的行动（没反馈或未完成）"),
+      M(SYS, AG, "把总结、你的意见和未完成行动交给 Agent"),
+      R(AG, SYS, "下周的行动安排"),
+      S(SYS, "保存下周规划草稿，未完成行动沿用原编号排入下周"),
+      R(SYS, UI, "下周草稿与版本号"),
+      S(UI, "步骤条进入「调整并确认下周规划」，显示已保存的意见与「前往调整并确认下周规划 →」"),
+      M(U, UI, "点击该按钮"),
+      S(UI, "跳到下周的「每周规划」，可继续调整并确认"),
+    ],
+  },
+  {
+    id: "history",
+    tag: "P",
+    group: "周复盘",
+    title: "回看以前的周，以及跨周延续",
+    lead: "任何一周的总结、意见和规划版本都能翻回去看；延续下来的行动继续累积贡献。",
+    entry: "周复盘 / 每周规划页的 ‹ › 切换周次",
+    result: "历史周的总结与意见、历史规划版本；延续行动的反馈与贡献继续累积。",
+    points: [
+      "每周的生效规划和历史版本都会保留。",
+      "延续到本周的行动继续反馈时，只计入新增的部分。",
+    ],
+    participants: [U, UI, SYS],
+    steps: [
+      M(U, UI, "在「周复盘」用 ‹ › 切到以前某一周"),
+      M(UI, SYS, "请求这一周的复盘"),
+      R(SYS, UI, "已保存的总结、意见与下周草稿引用"),
+      S(UI, "显示该周复盘内容"),
+      M(U, UI, "在「每周规划」切到以前某一周"),
+      M(UI, SYS, "请求这一周的规划"),
+      R(SYS, UI, "生效规划与各个历史版本"),
+      S(UI, "显示该周规划与版本"),
+      M(U, UI, "对延续到本周的同一项行动提交新反馈"),
+      M(UI, SYS, "提交反馈"),
+      S(SYS, "认出是同一项行动，只计入新增的部分"),
+      R(SYS, UI, "新增贡献"),
+      S(UI, "历史周仍可回看；行动详情里列出它出现过的各周"),
+    ],
+  },
+];
+
+/* ============================================================
+ * 3. 顺序图渲染（纯 SVG，无外部依赖）
+ * ============================================================ */
+
+const SVG_NS = "http://www.w3.org/2000/svg";
+const FONT = 13, SUB_FONT = 11, LINE_H = 18;
+const PAD_X = 34, PAD_TOP = 22, PAD_BOTTOM = 26, HEAD_H = 58, GAP_MIN = 250;
+const NO_LINE_START = "，。；：、）」』】》！？,.;:)]}";
+const NO_LINE_END = "「『（《【([{";
+
+function svgEl(name, attrs, text) {
+  const node = document.createElementNS(SVG_NS, name);
+  if (attrs) for (const key in attrs) node.setAttribute(key, attrs[key]);
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+function charWidth(ch, size) {
+  const code = ch.codePointAt(0);
+  if (code >= 0x2e80) return size;
+  if (ch === " ") return size * 0.3;
+  if (ch >= "A" && ch <= "Z") return size * 0.64;
+  if ((ch >= "a" && ch <= "z") || (ch >= "0" && ch <= "9")) return size * 0.56;
+  return size * 0.5;
+}
+
+function textWidth(text, size) {
+  let width = 0;
+  for (const ch of text) width += charWidth(ch, size);
+  return width;
+}
+
+function tokenize(text) {
+  const tokens = [];
+  let buffer = "";
+  for (const ch of text) {
+    if (ch.codePointAt(0) >= 0x2e80 || ch === " ") {
+      if (buffer) { tokens.push(buffer); buffer = ""; }
+      tokens.push(ch);
+    } else {
+      buffer += ch;
+    }
+  }
+  if (buffer) tokens.push(buffer);
+  return tokens;
+}
+
+function wrapText(text, maxWidth, size) {
+  const lines = [];
+  for (const segment of String(text).split("\n")) {
+    let current = "";
+    let width = 0;
+    for (const token of tokenize(segment)) {
+      const tokenWidth = textWidth(token, size);
+      if (width + tokenWidth > maxWidth && current && !NO_LINE_START.includes(token)) {
+        let carry = "";
+        const lastChar = current.slice(-1);
+        if (NO_LINE_END.includes(lastChar)) {
+          carry = lastChar;
+          current = current.slice(0, -1);
+        }
+        lines.push(current.replace(/\s+$/, ""));
+        current = carry + (token === " " ? "" : token);
+        width = textWidth(current, size);
+      } else {
+        current += token;
+        width += tokenWidth;
+      }
+    }
+    lines.push(current.replace(/\s+$/, ""));
+  }
+  return lines.length ? lines : [""];
+}
+
+function buildDiagram(diagram) {
+  const parts = diagram.participants.map(id => Object.assign({ id }, ACTORS[id]));
+  const boxW = Math.max(118, ...parts.map(p =>
+    Math.max(textWidth(p.name, FONT), p.sub ? textWidth(p.sub, SUB_FONT) : 0) + 30));
+  const gap = Math.max(GAP_MIN, boxW + 56);
+  const xs = {};
+  parts.forEach((p, i) => { xs[p.id] = PAD_X + boxW / 2 + i * gap; });
+  const width = PAD_X * 2 + boxW + (parts.length - 1) * gap;
+
+  const frames = [], shapes = [], texts = [];
+  let y = PAD_TOP + HEAD_H + 14;
+
+  function renderMessage(step) {
+    const x1 = xs[step.from], x2 = xs[step.to];
+    const dashed = step.type === "return";
+    if (step.from === step.to) {
+      const maxW = Math.max(190, Math.min(420, width - x1 - 78));
+      const lines = wrapText(step.label, maxW, FONT);
+      const loopH = 26;
+      const top = y + 12;
+      shapes.push({
+        tag: "path",
+        attrs: {
+          d: `M ${x1} ${top} h 44 v ${loopH} h -44`,
+          class: "msg-line" + (dashed ? " dashed" : ""),
+          "marker-end": dashed ? "url(#arrow-open-muted)" : "url(#arrow-solid)",
+        },
+      });
+      const midY = top + loopH / 2;
+      const startY = midY - ((lines.length - 1) * LINE_H) / 2 + 4;
+      lines.forEach((line, i) => texts.push({ x: x1 + 54, y: startY + i * LINE_H, text: line, cls: "msg-label", anchor: "start" }));
+      y = top + Math.max(loopH, lines.length * LINE_H) + 22;
+      return;
+    }
+    const span = Math.abs(x2 - x1);
+    const maxW = Math.max(200, Math.min(440, span - 26));
+    const lines = wrapText(step.label, maxW, FONT);
+    const textTop = y + 12;
+    const lineY = textTop + lines.length * LINE_H;
+    const mid = (x1 + x2) / 2;
+    lines.forEach((line, i) => texts.push({ x: mid, y: textTop + i * LINE_H + 13, text: line, cls: "msg-label", anchor: "middle" }));
+    shapes.push({
+      tag: "line",
+      attrs: {
+        x1, y1: lineY, x2, y2: lineY,
+        class: "msg-line" + (dashed ? " dashed" : ""),
+        "marker-end": dashed ? "url(#arrow-open-muted)" : "url(#arrow-solid)",
+      },
+    });
+    y = lineY + 24;
+  }
+
+  function renderNote(step) {
+    const centers = step.over.map(id => xs[id]);
+    const xa = Math.min(...centers), xb = Math.max(...centers);
+    const maxW = Math.max(240, Math.min(500, xb - xa + 200));
+    const lines = wrapText(step.text, maxW - 28, FONT);
+    const boxWidth = Math.min(maxW, Math.max(...lines.map(line => textWidth(line, FONT))) + 28);
+    const boxHeight = lines.length * LINE_H + 18;
+    const center = (xa + xb) / 2;
+    const left = Math.max(8, Math.min(width - boxWidth - 8, center - boxWidth / 2));
+    const top = y + 8;
+    shapes.push({ tag: "rect", attrs: { x: left, y: top, width: boxWidth, height: boxHeight, rx: 4, class: "note-box" } });
+    lines.forEach((line, i) => texts.push({ x: left + 14, y: top + 12 + i * LINE_H + 13, text: line, cls: "note-text", anchor: "start" }));
+    y = top + boxHeight + 18;
+  }
+
+  function renderFragment(step, depth) {
+    const inset = depth * 12;
+    const left = 12 + inset, right = width - 12 - inset;
+    const top = y;
+    y += 26;
+    const separators = [];
+    const branches = step.branches || [[step.label, step.steps]];
+    branches.forEach((branch, index) => {
+      if (index > 0) {
+        separators.push({ y: y + 6, label: branch[0] });
+        y += 26;
+      }
+      renderSteps(branch[1], depth + 1);
+    });
+    const bottom = y + 8;
+    frames.push({
+      x: left, y: top, width: right - left, height: bottom - top,
+      op: step.op,
+      guard: step.branches ? branches[0][0] : step.label,
+      separators, depth,
+    });
+    y = bottom + 14;
+  }
+
+  function renderSteps(steps, depth) {
+    for (const step of steps) {
+      if (step.kind === "msg") renderMessage(step);
+      else if (step.kind === "note") renderNote(step);
+      else if (step.kind === "frag") renderFragment(step, depth);
+    }
+  }
+
+  renderSteps(diagram.steps, 0);
+  const height = y + PAD_BOTTOM;
+
+  const svg = svgEl("svg", {
+    class: "seq",
+    viewBox: `0 0 ${width} ${height}`,
+    width, height,
+    role: "img",
+    "aria-label": `${diagram.title} 的流程图`,
+  });
+
+  const defs = svgEl("defs");
+  const marker = (id, path, cls) => {
+    const node = svgEl("marker", {
+      id, viewBox: "0 0 10 10", refX: "9.5", refY: "5",
+      markerWidth: "8", markerHeight: "8", orient: "auto-start-reverse",
+    });
+    node.appendChild(svgEl("path", { d: path, class: cls }));
+    return node;
+  };
+  defs.appendChild(marker("arrow-solid", "M0,0 L10,5 L0,10 z", "arrow-solid"));
+  defs.appendChild(marker("arrow-open-muted", "M0,0 L10,5 L0,10", "arrow-open-muted"));
+  svg.appendChild(defs);
+
+  const lifeGroup = svgEl("g");
+  for (const part of parts) {
+    lifeGroup.appendChild(svgEl("line", {
+      x1: xs[part.id], y1: PAD_TOP + HEAD_H, x2: xs[part.id], y2: height - PAD_BOTTOM + 12, class: "life",
+    }));
+  }
+  svg.appendChild(lifeGroup);
+
+  const frameGroup = svgEl("g");
+  frames.slice().sort((a, b) => a.depth - b.depth).forEach(frame => {
+    frameGroup.appendChild(svgEl("rect", {
+      x: frame.x, y: frame.y, width: frame.width, height: frame.height, rx: 4, class: "frame-box",
+    }));
+    frameGroup.appendChild(svgEl("text", { x: frame.x + 10, y: frame.y + 16, class: "frame-op" }, frame.op));
+    if (frame.guard) {
+      frameGroup.appendChild(svgEl("text", {
+        x: frame.x + 10 + textWidth(frame.op, 11) + 8, y: frame.y + 16, class: "frame-label",
+      }, `[${frame.guard}]`));
+    }
+    for (const sep of frame.separators) {
+      frameGroup.appendChild(svgEl("line", { x1: frame.x, y1: sep.y, x2: frame.x + frame.width, y2: sep.y, class: "frame-sep" }));
+      frameGroup.appendChild(svgEl("text", { x: frame.x + 10, y: sep.y + 16, class: "frame-label" }, `[${sep.label}]`));
+    }
+  });
+  svg.appendChild(frameGroup);
+
+  const shapeGroup = svgEl("g");
+  for (const shape of shapes) shapeGroup.appendChild(svgEl(shape.tag, shape.attrs));
+  svg.appendChild(shapeGroup);
+
+  const headGroup = svgEl("g");
+  for (const part of parts) {
+    const cx = xs[part.id];
+    if (part.actor) {
+      headGroup.appendChild(svgEl("circle", { cx, cy: PAD_TOP + 8, r: 7, class: "actor" }));
+      headGroup.appendChild(svgEl("path", {
+        d: `M ${cx} ${PAD_TOP + 15} v 16 M ${cx - 11} ${PAD_TOP + 22} h 22 M ${cx} ${PAD_TOP + 31} l -9 13 M ${cx} ${PAD_TOP + 31} l 9 13`,
+        class: "actor",
+      }));
+      headGroup.appendChild(svgEl("text", { x: cx, y: PAD_TOP + HEAD_H - 2, class: "p-name", "text-anchor": "middle" }, part.name));
+    } else {
+      headGroup.appendChild(svgEl("rect", { x: cx - boxW / 2, y: PAD_TOP, width: boxW, height: HEAD_H, rx: 6, class: "p-box" }));
+      headGroup.appendChild(svgEl("text", { x: cx, y: PAD_TOP + 25, class: "p-name", "text-anchor": "middle" }, part.name));
+      if (part.sub) {
+        headGroup.appendChild(svgEl("text", { x: cx, y: PAD_TOP + 43, class: "p-sub", "text-anchor": "middle" }, part.sub));
+      }
+    }
+  }
+  svg.appendChild(headGroup);
+
+  const textGroup = svgEl("g");
+  for (const item of texts) {
+    textGroup.appendChild(svgEl("text", { x: item.x, y: item.y, class: item.cls, "text-anchor": item.anchor }, item.text));
+  }
+  svg.appendChild(textGroup);
+
+  return { svg, width, height };
+}
+
+/* ============================================================
+ * 4. 页面装配：左侧标签栏 + 右侧单条流程
+ * ============================================================ */
+
+const content = document.getElementById("content");
+const nav = document.getElementById("nav");
+const search = document.getElementById("search");
+
+const OVERVIEW = {
+  id: "overview",
+  tag: "·",
+  group: "开始使用",
+  title: "总览与阅读说明",
+};
+
+function escapeHtml(value) {
+  return String(value).replace(/[&<>"]/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch]));
+}
+
+function renderOverview() {
+  const section = document.createElement("section");
+  section.className = "card";
+  section.id = "seq-overview";
+  section.dataset.id = "overview";
+
+  const rows = DIAGRAMS.map(d => `
+    <tr>
+      <td><span class="tag">${d.tag}</span></td>
+      <td><button type="button" class="link" data-goto="seq-${d.id}">${escapeHtml(d.title)}</button></td>
+      <td>${escapeHtml(d.entry)}</td>
+      <td>${escapeHtml(d.result)}</td>
+    </tr>`).join("");
+
+  section.innerHTML = `
+    <div class="card-head"><span class="tag">·</span><h2>总览与阅读说明</h2></div>
+    <p class="lead">这里按「你做什么」整理了全部功能流程：左边选功能，右边只看这一条流程里你的操作、界面反馈、Agent 的工作与系统保存。</p>
+
+    <div class="legend">
+      <span><i class="swatch"></i>操作 / 请求</span>
+      <span><i class="swatch dashed"></i>返回 / 结果</span>
+      <span><i class="swatch frame"></i>分支（alt）与重复（loop）</span>
+      <span><i class="swatch note"></i>你会得到什么</span>
+    </div>
+
+    <h3 class="sub">图里的四个角色</h3>
+    <div class="table-wrap"><table class="grid">
+      <tr><th>用户</th><td>你：点击、输入、选择日期</td></tr>
+      <tr><th>界面</th><td>页面、抽屉、弹窗：展示内容、提示、错误与加载状态</td></tr>
+      <tr><th>系统后台</th><td>保存、校验、生成、计算贡献与版本</td></tr>
+      <tr><th>Agent</th><td>澄清目标、安排一周行动、评估反馈、总结与提出下周安排</td></tr>
+    </table></div>
+
+    <h3 class="sub">全部流程</h3>
+    <div class="table-wrap"><table class="grid">
+      <tr><th></th><th>流程</th><th>从哪里进入</th><th>你会看到什么</th></tr>
+      ${rows}
+    </table></div>
+  `;
+  content.appendChild(section);
+}
+
+function renderDiagramCard(diagram) {
+  const section = document.createElement("section");
+  section.className = "card";
+  section.id = `seq-${diagram.id}`;
+  section.dataset.id = diagram.id;
+  section.innerHTML = `
+    <div class="card-head">
+      <span class="tag">${diagram.tag}</span>
+      <h2>${escapeHtml(diagram.title)}</h2>
+      <div class="pager">
+        <button type="button" data-goto="prev">‹ 上一条</button>
+        <button type="button" data-goto="next">下一条 ›</button>
+      </div>
+    </div>
+    <p class="lead">${escapeHtml(diagram.lead)}</p>
+    <dl class="meta">
+      <div><dt>从哪里进</dt><dd>${escapeHtml(diagram.entry)}</dd></div>
+      <div><dt>会看到</dt><dd>${escapeHtml(diagram.result)}</dd></div>
+      <div><dt>要点</dt><dd><ul>${diagram.points.map(point => `<li>${escapeHtml(point)}</li>`).join("")}</ul></dd></div>
+    </dl>
+    <div class="seq-wrap"></div>
+  `;
+  const wrap = section.querySelector(".seq-wrap");
+  const built = buildDiagram(diagram);
+  wrap.appendChild(built.svg);
+  wrap.dataset.naturalWidth = String(built.width);
+  wrap.dataset.naturalHeight = String(built.height);
+  content.appendChild(section);
+}
+
+function fitDiagram(section) {
+  const wrap = section.querySelector(".seq-wrap");
+  if (!wrap) return;
+  const svg = wrap.querySelector("svg");
+  const natural = Number(wrap.dataset.naturalWidth);
+  const available = wrap.clientWidth - 14;
+  const scale = Math.min(1, available / natural);
+  const applied = scale >= 0.72 ? scale : 1;
+  svg.setAttribute("width", String(Math.round(natural * applied)));
+  svg.setAttribute("height", String(Math.round(Number(wrap.dataset.naturalHeight) * applied)));
+}
+
+const ORDER = ["overview", ...DIAGRAMS.map(d => d.id)];
+let currentId = "overview";
+
+function show(id, updateHash) {
+  if (!ORDER.includes(id)) id = "overview";
+  currentId = id;
+  document.querySelectorAll("section.card").forEach(section => {
+    section.classList.toggle("active", section.dataset.id === id);
+  });
+  nav.querySelectorAll("button[data-target]").forEach(button => {
+    button.classList.toggle("active", button.dataset.target === id);
+  });
+  const active = document.querySelector(`section.card[data-id="${id}"]`);
+  if (active) fitDiagram(active);
+  const index = ORDER.indexOf(id);
+  if (active) {
+    active.querySelectorAll(".pager button").forEach(button => {
+      const target = button.dataset.goto;
+      if (target === "prev") button.disabled = index <= 0;
+      if (target === "next") button.disabled = index >= ORDER.length - 1;
+    });
+  }
+  if (updateHash !== false) {
+    const hash = id === "overview" ? "#overview" : `#seq-${id}`;
+    if (window.location.hash !== hash) history.replaceState(null, "", hash);
+  }
+  window.scrollTo({ top: 0, behavior: "instant" in window ? "instant" : "auto" });
+}
+
+function renderNav() {
+  const items = [OVERVIEW, ...DIAGRAMS];
+  const groups = [];
+  for (const item of items) {
+    let group = groups.find(entry => entry.name === item.group);
+    if (!group) { group = { name: item.group, items: [] }; groups.push(group); }
+    group.items.push(item);
+  }
+  const parts = ["<h2>功能流程</h2>"];
+  for (const group of groups) {
+    parts.push(`<div class="group">${escapeHtml(group.name)}</div>`);
+    for (const item of group.items) {
+      parts.push(`<button type="button" data-target="${item.id}"><span class="tag">${item.tag}</span><span>${escapeHtml(item.title)}</span></button>`);
+    }
+  }
+  nav.innerHTML = parts.join("");
+}
+
+function applyFilter(keyword) {
+  const query = keyword.trim().toLowerCase();
+  let firstVisible = null;
+  let visibleCount = 0;
+  for (const item of [OVERVIEW, ...DIAGRAMS]) {
+    const haystack = item.id === "overview"
+      ? "总览 阅读说明 全部流程"
+      : [item.title, item.lead, item.entry, item.result, item.group, ...item.points, JSON.stringify(item.steps)].join(" ").toLowerCase();
+    const show = !query || haystack.includes(query);
+    const button = nav.querySelector(`button[data-target="${item.id}"]`);
+    if (button) button.style.display = show ? "" : "none";
+    if (show) { visibleCount += 1; if (!firstVisible) firstVisible = item.id; }
+  }
+  nav.querySelectorAll(".group").forEach(group => {
+    let visibleInGroup = 0;
+    let node = group.nextElementSibling;
+    while (node && !node.classList.contains("group")) {
+      if (node.tagName === "BUTTON" && node.style.display !== "none") visibleInGroup += 1;
+      node = node.nextElementSibling;
+    }
+    group.style.display = visibleInGroup ? "" : "none";
+  });
+  let emptyNote = nav.querySelector(".empty");
+  if (!visibleCount) {
+    if (!emptyNote) {
+      emptyNote = document.createElement("div");
+      emptyNote.className = "empty";
+      emptyNote.textContent = "没有匹配的功能。";
+      nav.appendChild(emptyNote);
+    }
+  } else if (emptyNote) {
+    emptyNote.remove();
+  }
+  const currentButton = nav.querySelector(`button[data-target="${currentId}"]`);
+  const currentHidden = currentButton && currentButton.style.display === "none";
+  if (currentHidden && firstVisible) show(firstVisible);
+}
+
+renderOverview();
+DIAGRAMS.forEach(renderDiagramCard);
+renderNav();
+
+nav.addEventListener("click", event => {
+  const button = event.target.closest("button[data-target]");
+  if (button) show(button.dataset.target);
+});
+
+content.addEventListener("click", event => {
+  const button = event.target.closest("button[data-goto]");
+  if (!button) return;
+  const target = button.dataset.goto;
+  const index = ORDER.indexOf(currentId);
+  if (target === "prev") show(ORDER[Math.max(0, index - 1)]);
+  else if (target === "next") show(ORDER[Math.min(ORDER.length - 1, index + 1)]);
+  else show(target.replace(/^seq-/, ""));
+});
+
+window.addEventListener("hashchange", () => {
+  const hash = window.location.hash.replace(/^#(seq-)?/, "");
+  if (hash && hash !== currentId) show(hash, false);
+});
+
+window.addEventListener("resize", () => {
+  const active = document.querySelector("section.card.active");
+  if (active) fitDiagram(active);
+});
+
+search.addEventListener("input", event => applyFilter(event.target.value));
+
+const initial = window.location.hash.replace(/^#(seq-)?/, "");
+show(initial || "overview", false);
+</script>
+</body>
+</html>

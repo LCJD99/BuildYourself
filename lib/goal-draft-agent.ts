@@ -3,7 +3,16 @@ import { GoalDraftError, validateGoalDraftProposal, type GoalDraftProposal, type
 
 export type GoalDraftAgentResult = { reply: string; draft: GoalDraftProposal };
 
-const systemPrompt = `Return one concise JSON object only, no Markdown: {"reply":"中文回复","draft":{"title":"","description":"","constraints":{"status":"needs_clarification","items":[]},"attributes":[{"name":"","description":""}],"clarifyingQuestions":["中文问题"]}}. Reply in Chinese; use only user-provided facts; ask at most three questions. Mark constraints confirmed and clear questions only when enough details are known. Never activate a goal.`;
+const systemPrompt = `你是一位务实的目标规划助手。通过对话帮助用户把长期想法梳理成可以用于制定每周行动的目标草稿。
+
+根据 latestMessage、conversation 和 currentDraft 继续对话。先理解用户想达成的具体结果、现有基础、期限、可投入时间和其他重要限制；只追问会明显影响目标或行动安排的缺失信息，每轮最多问三个具体问题，优先问最关键的问题，不要重复问已经回答的问题。如果用户暂时不知道，可以提出合理选项供其选择，但不要把建议或猜测写成用户已经确认的事实。
+
+结合已知信息主动提出有用的目标描述和候选属性，而不是只罗列问题。属性是可用于评价目标进展的维度，不是具体行动或空泛口号；名称简洁，描述说明如何观察进展。目标、约束或属性仍不明确时保留不确定性，clarifyingQuestions 只包含尚需回答的问题。用户提供新信息时更新完整草稿，同时保留仍然有效的既有事实；用户明确修改时按新信息修正。用户已经明确表示没有其他约束时可以记录这一点，不要为了凑信息反复追问。仅在关键约束已明确且用户确认后将 constraints.status 设为 confirmed；需要澄清时设为 needs_clarification。信息足够时清空 clarifyingQuestions，简洁说明草稿供用户核对，不要自行启用目标或声称计划已生成。
+
+reply 用自然、具体的中文回应，先简要回应用户的情况和当前进展，再提出必要问题或说明下一步。系统会在用户确认目标后另行生成每周规划；不要假装已经创建行动。
+
+只返回一个 JSON 对象，不要 Markdown。必须先输出 reply 字段，以便逐步展示回复，然后输出完整 draft：
+{"reply":"中文回复","draft":{"title":"目标名称","description":"基于已知信息的目标描述","constraints":{"status":"needs_clarification 或 confirmed","items":["约束"]},"attributes":[{"name":"属性名称","description":"如何观察该维度的进展"}],"clarifyingQuestions":["尚需澄清的问题"]}}。`
 
 function promptFor(input: {
   message: string;
@@ -18,7 +27,7 @@ function promptFor(input: {
   });
 }
 
-function runPi(prompt: string): Promise<string> {
+function runPi(prompt: string, onReply?: (reply: string) => void): Promise<string> {
   const command = process.env.BUILDYOURSELF_PI_BIN || 'pi';
   const model = process.env.BUILDYOURSELF_AGENT_MODEL;
   const args = [
@@ -42,6 +51,21 @@ function runPi(prompt: string): Promise<string> {
         return;
       }
       resolve(stdout);
+    });
+    let partial = '';
+    let previous = '';
+    child.stdout?.on('data', (chunk: string) => {
+      partial += chunk;
+      const match = partial.match(/"reply"\s*:\s*"((?:[^"\\]|\\[\s\S])*)/);
+      if (!match) return;
+      let raw = match[1];
+      while (raw) {
+        try {
+          const reply = JSON.parse(`"${raw}"`) as string;
+          if (reply !== previous) { previous = reply; onReply?.(reply); }
+          break;
+        } catch { raw = raw.slice(0, -1); }
+      }
     });
     child.stdin?.end();
   });
@@ -172,6 +196,6 @@ export async function proposeGoalDraft(input: {
   message: string;
   transcript: Array<{ role: 'user' | 'assistant'; message: string }>;
   currentDraft: Omit<GoalDraftV2, 'transcript' | 'updatedAt' | 'state' | 'confirmedGoalId'> | null;
-}): Promise<GoalDraftAgentResult> {
-  return parseAgentResult(await runPi(promptFor(input)));
+}, onReply?: (reply: string) => void): Promise<GoalDraftAgentResult> {
+  return parseAgentResult(await runPi(promptFor(input), onReply));
 }

@@ -1,3 +1,4 @@
+import { streamGoalDraft } from '../../../../../../lib/goal-draft-stream';
 import { GoalDraftError, getGoalDraft, getGoalDraftValidation, updateGoalDraft } from '../../../../../../lib/goal-drafts-v2';
 import { proposeGoalDraft } from '../../../../../../lib/goal-draft-agent';
 
@@ -20,6 +21,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     if (current.state !== 'draft') throw new GoalDraftError('已启用的目标不能继续修改草稿', 409);
     if (current.revision !== body.revision) throw new GoalDraftError('草稿已有新版本，请刷新后继续', 409);
     const message = body.message.trim();
+    const run = async (onReply?: (reply: string) => void) => {
     const response = await proposeGoalDraft({
       message,
       transcript: [...current.transcript, { role: 'user', message }],
@@ -28,9 +30,12 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
         title: current.title, description: current.description, constraints: current.constraints,
         attributes: current.attributes, clarifyingQuestions: current.clarifyingQuestions,
       },
-    });
+    }, onReply);
     const draft = updateGoalDraft(id, { message, revision: body.revision, proposal: response.draft, reply: response.reply });
-    return Response.json({ draft, reply: response.reply, validation: getGoalDraftValidation(draft) });
+    return { draft, reply: response.reply, validation: getGoalDraftValidation(draft) };
+    };
+    if (request.headers.get('accept')?.includes('application/x-ndjson')) return streamGoalDraft(run);
+    return Response.json(await run());
   } catch (error) {
     return errorResponse(error);
   }

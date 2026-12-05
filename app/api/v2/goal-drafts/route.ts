@@ -1,3 +1,4 @@
+import { streamGoalDraft } from '../../../../lib/goal-draft-stream';
 import { GoalDraftError, createGoalDraft, getGoalDraftValidation } from '../../../../lib/goal-drafts-v2';
 import { proposeGoalDraft } from '../../../../lib/goal-draft-agent';
 
@@ -17,13 +18,17 @@ export async function POST(request: Request) {
       throw new GoalDraftError('请输入目标意图', 400);
     }
     const message = body.message.trim();
+    const run = async (onReply?: (reply: string) => void) => {
     const response = await proposeGoalDraft({
       message,
       transcript: [{ role: 'user', message }],
       currentDraft: null,
-    });
+    }, onReply);
     const draft = createGoalDraft(message, response.draft, response.reply);
-    return Response.json({ draft, reply: response.reply, validation: getGoalDraftValidation(draft) }, { status: 201 });
+    return { draft, reply: response.reply, validation: getGoalDraftValidation(draft) };
+    };
+    if (request.headers.get('accept')?.includes('application/x-ndjson')) return streamGoalDraft(run);
+    return Response.json(await run(), { status: 201 });
   } catch (error) {
     return errorResponse(error);
   }

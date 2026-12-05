@@ -116,11 +116,17 @@ export function GoalDraftDrawer({
                 {draft.transcript.map((item, index) => (
                   <article className={`rounded-lg p-3 text-sm ${item.role === 'assistant' ? 'bg-muted' : 'border'}`} key={`${item.createdAt}-${index}`}>
                     <span>{item.role === 'assistant' ? 'Agent' : '你'}</span>
-                    <p>{item.message}</p>
+                    <p className="whitespace-pre-wrap">{item.message}</p>
                   </article>
                 ))}
               </div>
             </>
+          )}
+          {snapshot.pendingDraftMessage && (
+            <div className="space-y-3 pt-4" aria-live="polite">
+              <article className="rounded-lg border p-3 text-sm"><span>你</span><p className="whitespace-pre-wrap">{snapshot.pendingDraftMessage}</p></article>
+              <article className="rounded-lg bg-muted p-3 text-sm"><span>Agent</span><p className="whitespace-pre-wrap">{snapshot.streamingDraftReply || '正在思考…'}</p></article>
+            </div>
           )}
         </Scroller>
 
