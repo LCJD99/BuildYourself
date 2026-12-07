@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { POST as createDraft } from '../app/api/v2/goal-drafts/route';
 import { GET as getDraft } from '../app/api/v2/goal-drafts/[id]/route';
+import { DELETE as deleteDraft } from '../app/api/v2/goal-drafts/[id]/route';
 import { POST as sendMessage } from '../app/api/v2/goal-drafts/[id]/messages/route';
 import { POST as confirmDraft } from '../app/api/v2/goal-drafts/[id]/confirm/route';
 import { GET as listGoals } from '../app/api/v2/goals/route';
@@ -44,6 +45,36 @@ const readyProposal = {
 };
 
 describe('v0.2 目标草稿 HTTP API', () => {
+  it('可清除未启用草稿，且不会删除已启用目标对应的草稿', async () => {
+    const created = await createDraft(new Request('http://localhost/api/v2/goal-drafts', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message: '我想学英语' }),
+    }));
+    const { draft } = await created.json();
+    const removed = await deleteDraft(new Request('http://localhost'), params(draft.id));
+    expect(removed.status).toBe(204);
+    expect((await getDraft(new Request('http://localhost'), params(draft.id))).status).toBe(404);
+
+    const enabledResponse = await createDraft(new Request('http://localhost/api/v2/goal-drafts', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message: '我想学英语' }),
+    }));
+    const { draft: enabledDraft } = await enabledResponse.json();
+    await sendMessage(new Request(`http://localhost/api/v2/goal-drafts/${enabledDraft.id}/messages`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message: '三个月后完成英文项目介绍，每天 30 分钟', revision: enabledDraft.revision }),
+    }), params(enabledDraft.id));
+    const ready = (await getDraft(new Request('http://localhost'), params(enabledDraft.id))).json();
+    const readyDraft = (await ready).draft;
+    const confirmed = await confirmDraft(new Request('http://localhost', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ revision: readyDraft.revision }),
+    }), params(enabledDraft.id));
+    expect(confirmed.status).toBe(201);
+    expect((await deleteDraft(new Request('http://localhost'), params(enabledDraft.id))).status).toBe(409);
+    expect((await listGoals()).status).toBe(200);
+  });
+
   it('保存初始意图并可重新打开，草稿尚不进入已启用目标列表', async () => {
     const response = await createDraft(new Request('http://localhost/api/v2/goal-drafts', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },

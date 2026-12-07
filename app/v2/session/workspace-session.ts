@@ -354,6 +354,20 @@ export class WorkspaceSession {
     this.applyNavigation({ type: 'open-goal-draft', draftId: null });
   }
 
+  async clearActiveGoalDraft(): Promise<void> {
+    const draftId = this.snapshot.activeDraft?.draft.id;
+    if (draftId) await this.gateway.discardGoalDraft(draftId);
+    this.writeStoredDraftId(null);
+    this.update({
+      activeDraft: null,
+      draftReply: null,
+      draftError: null,
+      draftConflictNotice: null,
+      goalConfirmRecovery: null,
+    });
+    this.applyNavigation({ type: 'close-overlay' });
+  }
+
   openFeedbackModal(options: { actionId?: string | null; actionTitle?: string | null; defaultDate?: string } = {}): void {
     this.pendingFeedbackAttempt = null;
     this.update({ feedbackError: null, feedbackResult: null });

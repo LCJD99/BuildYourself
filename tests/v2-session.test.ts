@@ -16,6 +16,19 @@ function createMemoryStorage(): SessionIndexStorage {
 }
 
 describe('WorkspaceSession v0.2 flows', () => {
+  it('clears an active draft without creating a goal', async () => {
+    const gateway = new MemoryV2Adapter({ currentWeekStart: '2026-11-30', today: '2026-11-30' });
+    const session = new WorkspaceSession(gateway, { timeZone: 'Asia/Shanghai' });
+    await session.bootstrap();
+    await session.submitGoalDraftInput('我想学英语，每天 30 分钟');
+    const draftId = session.getSnapshot().activeDraft!.draft.id;
+    await session.clearActiveGoalDraft();
+    expect(session.getSnapshot().activeDraft).toBeNull();
+    expect(session.getSnapshot().navigation.overlay).toEqual({ kind: 'none' });
+    await expect(gateway.getGoalDraft(draftId)).rejects.toMatchObject({ kind: 'not_found' });
+    expect(session.getSnapshot().goals).toEqual([]);
+  });
+
   it('completes end-to-end goal draft -> confirm -> weekly plan edit/confirm -> calendar sync', async () => {
     const gateway = new MemoryV2Adapter({ currentWeekStart: '2026-11-30', today: '2026-12-02' });
     const storage = createMemoryStorage();
@@ -40,6 +53,10 @@ describe('WorkspaceSession v0.2 flows', () => {
     await session.confirmActiveGoalDraft();
     expect(session.getSnapshot().goals).toHaveLength(1);
     expect(session.getSnapshot().navigation.route).toEqual({ view: 'weekly-plan', weekStart: '2026-11-30' });
+
+    const actionId = session.getSnapshot().weeklyPlans['2026-11-30'].draft!.actions[0].actionId;
+    await session.sendWeeklyPlanMessage('2026-11-30', `请将行动 ID ${actionId} 的日期调整为 2026-12-01，其他行动保持不变。`);
+    expect(session.getSnapshot().weeklyPlans['2026-11-30'].draft?.actions[0].scheduledDate).toBe('2026-12-01');
 
     await session.sendWeeklyPlanMessage('2026-11-30', '请挪到周三');
     expect(session.getSnapshot().weeklyPlans['2026-11-30'].draft?.actions[0].scheduledDate).toBe('2026-12-02');

@@ -9,7 +9,7 @@ import { Textarea } from '@/components/ui/textarea';
 
 import { useState, type FormEvent } from 'react';
 import type { WorkspaceSession, WorkspaceSnapshot } from '../session/workspace-session';
-import { ErrorBanner, GoalBadgeList } from './shared';
+import { ErrorBanner, GoalBadgeList, formatContribution } from './shared';
 
 export function FeedbackModal({
   actionId,
@@ -47,11 +47,9 @@ export function FeedbackModal({
         <ResponsiveDialogHeader>
           <span className="block font-mono text-xs uppercase tracking-widest text-ctp-subtext1">{actionId ? 'PLANNED ACTION FEEDBACK' : 'NATURAL LANGUAGE FEEDBACK'}</span>
           <ResponsiveDialogTitle>{actionId ? `反馈：${actionTitle ?? actionId}` : '告诉 Agent 你完成了什么'}</ResponsiveDialogTitle>
-        <ResponsiveDialogDescription>
-          {actionId
-            ? '用自然语言描述本次完成度与过程，Agent 会评估完成度、置信度并计入对应属性增量贡献。'
-            : '无需预先选目标。Agent 会自动判断这件事是否对已有目标属性有收益；有收益记为计划外行动，无收益则保留在杂项。'}
-        </ResponsiveDialogDescription>
+        {!actionId && <ResponsiveDialogDescription>
+          无需预先选目标。Agent 会自动判断这件事是否对已有目标属性有收益；有收益记为计划外行动，无收益则保留在杂项。
+        </ResponsiveDialogDescription>}
         </ResponsiveDialogHeader>
 
         <div className="space-y-3">
@@ -86,7 +84,7 @@ export function FeedbackModal({
                 <ul className="list-inside list-disc text-sm">
                   {result.contributions.map(delta => (
                     <li key={delta.id}>
-                      属性贡献 +{delta.amount}（累计 {delta.cumulativeAmount}）
+                      属性贡献 +{formatContribution(delta.amount)}（累计 {formatContribution(delta.cumulativeAmount)}）
                     </li>
                   ))}
                 </ul>

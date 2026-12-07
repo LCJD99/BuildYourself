@@ -7,6 +7,7 @@ import { Scroller } from '@/components/ui/scroller';
 import { Status, StatusIndicator, StatusLabel } from '@/components/ui/status';
 import { Badge } from '@/components/ui/badge';
 import { Card } from '@/components/ui/card';
+import { Trash2 } from 'lucide-react';
 
 import { useState, type FormEvent } from 'react';
 import type { WorkspaceSession, WorkspaceSnapshot } from '../session/workspace-session';
@@ -20,6 +21,7 @@ export function GoalDraftDrawer({
   snapshot: WorkspaceSnapshot;
 }) {
   const [input, setInput] = useState('');
+  const [clearing, setClearing] = useState(false);
   const draftSnap = snapshot.activeDraft;
   const draft = draftSnap?.draft ?? null;
   const validation = draftSnap?.validation ?? null;
@@ -32,6 +34,12 @@ export function GoalDraftDrawer({
     if (!trimmed) return;
     setInput('');
     await session.submitGoalDraftInput(trimmed);
+  }
+
+  function handleInputKeyDown(event: React.KeyboardEvent<HTMLTextAreaElement>) {
+    if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing || event.keyCode === 229) return;
+    event.preventDefault();
+    if (!isBusy && input.trim()) event.currentTarget.form?.requestSubmit();
   }
 
   return (
@@ -157,9 +165,15 @@ export function GoalDraftDrawer({
             value={input}
             disabled={isBusy}
             onChange={event => setInput(event.target.value)}
+            onKeyDown={handleInputKeyDown}
             placeholder={draft ? '回答 Agent 的追问，或说明要修改的目标条件…' : '描述你想达成的长期目标…'}
           />
           <div className="flex justify-end gap-2">
+            <Button variant="ghost" type="button" className="mr-auto text-ctp-subtext1" disabled={isBusy || clearing || !draft} onClick={async () => {
+              if (!draft || !window.confirm('确定清除这份目标草稿吗？此操作无法撤销。')) return;
+              setClearing(true);
+              try { await session.clearActiveGoalDraft(); } catch { /* keep the draft open so the user can retry */ } finally { setClearing(false); }
+            }}><Trash2 />{clearing ? '清除中…' : '清除草稿'}</Button>
             {draft && (
               <Button variant="outline"
                 type="button"

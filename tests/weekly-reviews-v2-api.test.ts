@@ -104,6 +104,21 @@ async function enableGoal() {
 }
 
 describe('v0.2 两步式周复盘 HTTP API', () => {
+  it('允许不填写复盘意见并生成下周草稿', async () => {
+    const { weekStart } = await enableGoal();
+    const summary = await createReview(new Request('http://localhost/api/v2/weekly-reviews', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ weekStart }),
+    }));
+    expect(summary.status).toBe(201);
+    const response = await submitReviewFeedback(new Request(`http://localhost/api/v2/weekly-reviews/${weekStart}/feedback`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({}),
+    }), params(weekStart));
+    expect(response.status).toBe(200);
+    const result = await response.json();
+    expect(result.review).toMatchObject({ weekFeedback: '无', nextWeekFeedback: '无', status: 'draft_generated' });
+    expect(proposeNextWeekPlanFromReview.mock.calls[0][0]).toMatchObject({ weekFeedback: '无', nextWeekFeedback: '无' });
+  });
+
   it('先生成并保存本周总结，再提交复盘意见生成下周规划草稿并交由周规划接口调整确认', async () => {
     const { weekStart } = await enableGoal();
     const current = await readWeeklyPlan(new Request('http://localhost'), params(weekStart));
@@ -307,7 +322,7 @@ describe('v0.2 两步式周复盘 HTTP API', () => {
     expect(contributionRows[1].amount).toBeCloseTo(0.16);
   });
 
-  it('校验参数错误、前置条件缺失及支持统一 message 意见提交', async () => {
+  it('校验参数错误与前置条件缺失，并允许空意见', async () => {
     const invalidCreate = await createReview(new Request('http://localhost/api/v2/weekly-reviews', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -343,33 +358,31 @@ describe('v0.2 两步式周复盘 HTTP API', () => {
     }));
     expect(created.status).toBe(201);
 
-    for (const emptyBody of [{}, { message: '   ' }, { weekFeedback: '本周还行', nextWeekFeedback: ' ' }]) {
-      const badFeedback = await submitReviewFeedback(
+    const invalidFeedback = await submitReviewFeedback(
         new Request('http://localhost/api/v2/weekly-reviews/2026-11-23/feedback', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(emptyBody),
+          body: JSON.stringify({ weekFeedback: 123, nextWeekFeedback: '正常文本' }),
         }),
         params('2026-11-23'),
-      );
-      expect(badFeedback.status).toBe(400);
-    }
+    );
+    expect(invalidFeedback.status).toBe(400);
 
-    const unifiedFeedback = await submitReviewFeedback(
+    const emptyFeedback = await submitReviewFeedback(
       new Request('http://localhost/api/v2/weekly-reviews/2026-11-23/feedback', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message: '本周顺利，下周保持节奏。' }),
+        body: JSON.stringify({ weekFeedback: '   ', nextWeekFeedback: '' }),
       }),
       params('2026-11-23'),
     );
-    expect(unifiedFeedback.status).toBe(200);
-    expect(await unifiedFeedback.json()).toMatchObject({
+    expect(emptyFeedback.status).toBe(200);
+    expect(await emptyFeedback.json()).toMatchObject({
       nextWeekStart: '2026-11-30',
       revision: 1,
       review: {
-        weekFeedback: '本周顺利，下周保持节奏。',
-        nextWeekFeedback: '本周顺利，下周保持节奏。',
+        weekFeedback: '无',
+        nextWeekFeedback: '无',
         status: 'draft_generated',
       },
     });

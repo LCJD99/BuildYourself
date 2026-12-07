@@ -8,7 +8,7 @@ import { Status, StatusIndicator, StatusLabel } from '@/components/ui/status';
 import { Timeline, TimelineItem, TimelineDot, TimelineConnector, TimelineContent } from '@/components/ui/timeline';
 import { formatDateTimeCn } from '../domain/calendar';
 import type { WorkspaceSession, WorkspaceSnapshot } from '../session/workspace-session';
-import { formatCompletionPercent, GoalBadgeList, ProgressBar, sourceLabel } from './shared';
+import { formatCompletionPercent, formatContribution, GoalBadgeList, ProgressBar, sourceLabel } from './shared';
 
 export function ActionDetailView({
   actionId,
@@ -137,7 +137,7 @@ export function ActionDetailView({
                           })
                         }
                       >
-                        属性 +{delta.amount}（累计 {delta.cumulativeAmount}）
+                        属性 +{formatContribution(delta.amount)}（累计 {formatContribution(delta.cumulativeAmount)}）
                       </Button>
                     ))}
                   </div>

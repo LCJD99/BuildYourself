@@ -334,6 +334,13 @@ export class MemoryV2Adapter implements V2Gateway {
     };
   }
 
+  async discardGoalDraft(draftId: string): Promise<void> {
+    const draft = this.drafts.get(draftId);
+    if (!draft) throw new GatewayError('not_found', '找不到目标草稿。', { status: 404 });
+    if (draft.state === 'confirmed') throw new GatewayError('conflict', '已启用的目标不能清除草稿。', { status: 409 });
+    this.drafts.delete(draftId);
+  }
+
   async confirmGoalDraft(draftId: string, revision: number): Promise<GoalConfirmationResult> {
     const draft = this.drafts.get(draftId);
     if (!draft) throw new GatewayError('not_found', '找不到目标草稿。', { status: 404 });
@@ -528,8 +535,13 @@ export class MemoryV2Adapter implements V2Gateway {
       throw new GatewayError('conflict', '周规划版本已更新，请重新读取后再修改。', { status: 409 });
     }
 
+    const dragMove = message.match(/^请将行动 ID (.+?) 的日期调整为 (\d{4}-\d{2}-\d{2})，其他行动保持不变。$/);
+    if (dragMove && (!latest.actions.some(action => action.actionId === dragMove[1]) || !Array.from({ length: 7 }, (_, index) => addDays(weekStart, index)).includes(dragMove[2]))) {
+      throw new GatewayError('validation', '无法移动该行动。', { status: 400 });
+    }
     const updatedActions = latest.actions.map((action, index) => {
-      if (index === 0 && /周三/.test(message)) {
+      if (dragMove && action.actionId === dragMove[1]) return { ...structuredClone(action), scheduledDate: dragMove[2] };
+      if (!dragMove && index === 0 && /周三/.test(message)) {
         return { ...structuredClone(action), scheduledDate: addDays(weekStart, 2) };
       }
       return structuredClone(action);
@@ -965,11 +977,8 @@ export class MemoryV2Adapter implements V2Gateway {
       throw new GatewayError('conflict', '该周复盘已生成下周规划草稿。', { status: 409 });
     }
 
-    const weekFeedback = 'weekFeedback' in input ? input.weekFeedback.trim() : input.message.trim();
-    const nextWeekFeedback = 'nextWeekFeedback' in input ? input.nextWeekFeedback.trim() : input.message.trim();
-    if (!weekFeedback || !nextWeekFeedback) {
-      throw new GatewayError('bad_request', '请填写本周与下周复盘意见。', { status: 400 });
-    }
+    const weekFeedback = input.weekFeedback?.trim() || '无';
+    const nextWeekFeedback = input.nextWeekFeedback?.trim() || '无';
 
     const currentBundle = this.buildWeeklyPlanBundle(weekStart);
     const unfinished = (currentBundle.activePlan?.actions ?? []).filter(item => {

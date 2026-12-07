@@ -52,7 +52,7 @@ function StatusIndicator(props: React.ComponentProps<"div">) {
     <div
       data-slot="status-indicator"
       {...indicatorProps}
-      className={cn("relative flex size-2 shrink-0 rounded-full before:absolute before:inset-0 before:animate-ping before:rounded-full before:bg-inherit after:absolute after:inset-0.5 after:rounded-full after:bg-inherit", className)}
+      className={cn("flex size-2 shrink-0 rounded-full bg-inherit", className)}
     />
   );
 }

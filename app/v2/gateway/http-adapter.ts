@@ -283,6 +283,10 @@ export class HttpV2Adapter implements V2Gateway {
     return this.request<GoalDraftSnapshot>(`/goal-drafts/${encodeURIComponent(draftId)}`);
   }
 
+  async discardGoalDraft(draftId: string): Promise<void> {
+    await this.request<unknown>(`/goal-drafts/${encodeURIComponent(draftId)}`, { method: 'DELETE' });
+  }
+
   async confirmGoalDraft(draftId: string, revision: number): Promise<GoalConfirmationResult> {
     const raw = await this.request<
       Omit<GoalConfirmationResult, 'weeklyPlanGeneration'> & {

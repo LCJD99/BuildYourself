@@ -280,9 +280,7 @@ export type SubmitActionFeedbackInput = {
   performedOn?: string | null;
 };
 
-export type WeeklyReviewFeedbackInput =
-  | { weekFeedback: string; nextWeekFeedback: string }
-  | { message: string };
+export type WeeklyReviewFeedbackInput = { weekFeedback?: string; nextWeekFeedback?: string };
 
 /** Single deep gateway interface hiding v0.2 HTTP transport and DTO quirks. */
 export interface V2Gateway {
@@ -290,6 +288,7 @@ export interface V2Gateway {
   createGoalDraft(message: string): Promise<GoalDraftResult>;
   sendGoalDraftMessage(draftId: string, message: string, revision: number): Promise<GoalDraftResult>;
   getGoalDraft(draftId: string): Promise<GoalDraftSnapshot>;
+  discardGoalDraft(draftId: string): Promise<void>;
   confirmGoalDraft(draftId: string, revision: number): Promise<GoalConfirmationResult>;
   listGoals(): Promise<Goal[]>;
   getGoal(goalId: string): Promise<Goal>;
