@@ -168,9 +168,31 @@ describe('HttpV2Adapter', () => {
     await expect(networkAdapter.listGoals()).rejects.toBeInstanceOf(GatewayError);
     await expect(networkAdapter.listGoals()).rejects.toMatchObject({ kind: 'network', status: null });
   });
+
+  it('deletes a goal draft through the HTTP API', async () => {
+    const fetchMock: typeof fetch = vi.fn(async () => jsonResponse({ id: 'draft/1' }));
+    const adapter = new HttpV2Adapter({ fetchFn: fetchMock });
+
+    await expect(adapter.deleteGoalDraft('draft/1')).resolves.toEqual({ id: 'draft/1' });
+    expect(fetchMock).toHaveBeenCalledWith('/api/v2/goal-drafts/draft%2F1', expect.objectContaining({ method: 'DELETE' }));
+  });
 });
 
 describe('MemoryV2Adapter', () => {
+  it('deletes only unconfirmed drafts', async () => {
+    const memory = new MemoryV2Adapter({ currentWeekStart: '2026-11-30', today: '2026-11-30' });
+    const first = await memory.createGoalDraft('我想学英语');
+    const second = await memory.createGoalDraft('我想学摄影，每天 30 分钟');
+
+    await expect(memory.deleteGoalDraft(first.draft.id)).resolves.toEqual({ id: first.draft.id });
+    await expect(memory.getGoalDraft(first.draft.id)).rejects.toMatchObject({ kind: 'not_found', status: 404 });
+    await expect(memory.deleteGoalDraft('missing')).rejects.toMatchObject({ kind: 'not_found', status: 404 });
+
+    const confirmation = await memory.confirmGoalDraft(second.draft.id, second.draft.revision);
+    await expect(memory.deleteGoalDraft(second.draft.id)).rejects.toMatchObject({ kind: 'conflict', status: 409 });
+    expect(await memory.getGoal(confirmation.goalId)).toMatchObject({ sourceDraftId: second.draft.id });
+  });
+
   it('enforces draft validation (422), revision conflict (409), and idempotency key semantics', async () => {
     const memory = new MemoryV2Adapter({ currentWeekStart: '2026-11-30', today: '2026-11-30' });
     const created = await memory.createGoalDraft('我想学英语');

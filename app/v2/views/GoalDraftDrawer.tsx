@@ -7,6 +7,8 @@ import { Scroller } from '@/components/ui/scroller';
 import { Status, StatusIndicator, StatusLabel } from '@/components/ui/status';
 import { Badge } from '@/components/ui/badge';
 import { Card } from '@/components/ui/card';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Trash2 } from 'lucide-react';
 
 import { useState, type FormEvent } from 'react';
 import type { WorkspaceSession, WorkspaceSnapshot } from '../session/workspace-session';
@@ -20,6 +22,7 @@ export function GoalDraftDrawer({
   snapshot: WorkspaceSnapshot;
 }) {
   const [input, setInput] = useState('');
+  const [confirmClear, setConfirmClear] = useState(false);
   const draftSnap = snapshot.activeDraft;
   const draft = draftSnap?.draft ?? null;
   const validation = draftSnap?.validation ?? null;
@@ -137,7 +140,18 @@ export function GoalDraftDrawer({
             onChange={event => setInput(event.target.value)}
             placeholder={draft ? '回答 Agent 的追问，或说明要修改的目标条件…' : '描述你想达成的长期目标…'}
           />
-          <div className="flex justify-end gap-2">
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {draft && (
+              <Button
+                type="button"
+                variant="ghost"
+                className="mr-auto text-destructive hover:bg-destructive/10 hover:text-destructive"
+                disabled={isBusy}
+                onClick={() => setConfirmClear(true)}
+              >
+                <Trash2 /> 清除草稿
+              </Button>
+            )}
             {draft && (
               <Button variant="outline"
                 type="button"
@@ -153,6 +167,29 @@ export function GoalDraftDrawer({
             </Button>
           </div>
         </form>
+
+        <Dialog open={confirmClear} onOpenChange={setConfirmClear}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>清除这份目标草稿？</DialogTitle>
+              <DialogDescription>草稿内容和澄清记录将被永久删除，且无法恢复。已启用的长期目标不会受到影响。</DialogDescription>
+            </DialogHeader>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setConfirmClear(false)} disabled={isBusy}>取消</Button>
+              <Button
+                type="button"
+                variant="destructive"
+                disabled={isBusy}
+                onClick={() => {
+                  setConfirmClear(false);
+                  void session.clearActiveGoalDraft();
+                }}
+              >
+                {snapshot.busy.draft ? '清除中…' : '确认清除'}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
       </SheetContent>
     </Sheet>
   );

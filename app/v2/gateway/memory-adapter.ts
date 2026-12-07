@@ -334,6 +334,16 @@ export class MemoryV2Adapter implements V2Gateway {
     };
   }
 
+  async deleteGoalDraft(draftId: string): Promise<{ id: string }> {
+    const draft = this.drafts.get(draftId);
+    if (!draft) throw new GatewayError('not_found', '找不到目标草稿。', { status: 404 });
+    if (draft.state === 'confirmed') {
+      throw new GatewayError('conflict', '已启用的目标草稿不能清除。', { status: 409 });
+    }
+    this.drafts.delete(draftId);
+    return { id: draftId };
+  }
+
   async confirmGoalDraft(draftId: string, revision: number): Promise<GoalConfirmationResult> {
     const draft = this.drafts.get(draftId);
     if (!draft) throw new GatewayError('not_found', '找不到目标草稿。', { status: 404 });

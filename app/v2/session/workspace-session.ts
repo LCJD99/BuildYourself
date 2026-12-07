@@ -358,6 +358,31 @@ export class WorkspaceSession {
     this.applyNavigation({ type: 'open-goal-draft', draftId: null });
   }
 
+  async clearActiveGoalDraft(): Promise<void> {
+    const current = this.snapshot.activeDraft;
+    if (!current) return;
+
+    this.updateBusy({ draft: true });
+    this.update({ draftError: null, draftConflictNotice: null });
+
+    try {
+      await this.gateway.deleteGoalDraft(current.draft.id);
+      this.writeStoredDraftId(null);
+      this.update({
+        activeDraft: null,
+        draftReply: null,
+        pendingDraftMessage: null,
+        streamingDraftReply: '',
+        goalConfirmRecovery: null,
+      });
+      this.applyNavigation({ type: 'set-goal-draft-id', draftId: null });
+    } catch (error) {
+      this.update({ draftError: toGatewayError(error, '无法清除目标草稿。') });
+    } finally {
+      this.updateBusy({ draft: false });
+    }
+  }
+
   openFeedbackModal(options: { actionId?: string | null; actionTitle?: string | null; defaultDate?: string } = {}): void {
     this.pendingFeedbackAttempt = null;
     this.update({ feedbackError: null, feedbackResult: null });

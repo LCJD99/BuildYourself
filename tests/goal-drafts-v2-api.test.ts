@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { POST as createDraft } from '../app/api/v2/goal-drafts/route';
-import { GET as getDraft } from '../app/api/v2/goal-drafts/[id]/route';
+import { DELETE as deleteDraft, GET as getDraft } from '../app/api/v2/goal-drafts/[id]/route';
 import { POST as sendMessage } from '../app/api/v2/goal-drafts/[id]/messages/route';
 import { POST as confirmDraft } from '../app/api/v2/goal-drafts/[id]/confirm/route';
 import { GET as listGoals } from '../app/api/v2/goals/route';
@@ -44,6 +44,61 @@ const readyProposal = {
 };
 
 describe('v0.2 目标草稿 HTTP API', () => {
+  it('清除未启用草稿后不能再读取或恢复', async () => {
+    const created = await createDraft(new Request('http://localhost/api/v2/goal-drafts', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message: '我想学英语' }),
+    }));
+    const { draft } = await created.json();
+
+    const response = await deleteDraft(new Request(`http://localhost/api/v2/goal-drafts/${draft.id}`, {
+      method: 'DELETE',
+    }), params(draft.id));
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ id: draft.id });
+    expect((await getDraft(new Request('http://localhost'), params(draft.id))).status).toBe(404);
+    expect((await (await listGoals()).json()).goals).toEqual([]);
+
+    const replacement = await createDraft(new Request('http://localhost/api/v2/goal-drafts', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message: '我想学摄影' }),
+    }));
+    expect(replacement.status).toBe(201);
+    expect((await replacement.json()).draft.id).not.toBe(draft.id);
+  });
+
+  it('清除不存在的草稿返回 404', async () => {
+    const response = await deleteDraft(new Request('http://localhost/api/v2/goal-drafts/missing', {
+      method: 'DELETE',
+    }), params('missing'));
+
+    expect(response.status).toBe(404);
+    expect((await response.json()).error).toBe('找不到目标草稿');
+  });
+
+  it('已启用目标对应的草稿不能清除，已启用目标保持可读', async () => {
+    const created = await createDraft(new Request('http://localhost/api/v2/goal-drafts', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message: '我想学英语，每天 30 分钟' }),
+    }));
+    const { draft } = await created.json();
+    const confirmed = await confirmDraft(new Request(`http://localhost/api/v2/goal-drafts/${draft.id}/confirm`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ revision: draft.revision }),
+    }), params(draft.id));
+    const { goal } = await confirmed.json();
+
+    const response = await deleteDraft(new Request(`http://localhost/api/v2/goal-drafts/${draft.id}`, {
+      method: 'DELETE',
+    }), params(draft.id));
+
+    expect(response.status).toBe(409);
+    expect((await response.json()).error).toBe('已启用的目标草稿不能清除');
+    expect((await getDraft(new Request('http://localhost'), params(draft.id))).status).toBe(200);
+    expect((await getGoal(new Request('http://localhost'), params(goal.id))).status).toBe(200);
+  });
+
   it('保存初始意图并可重新打开，草稿尚不进入已启用目标列表', async () => {
     const response = await createDraft(new Request('http://localhost/api/v2/goal-drafts', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },

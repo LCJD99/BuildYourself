@@ -227,6 +227,22 @@ export function getGoalDraft(id: string) {
   return withDatabase(database => findDraft(database, id));
 }
 
+export function deleteGoalDraft(id: string) {
+  return withDatabase(database => {
+    database.exec('BEGIN IMMEDIATE');
+    try {
+      const draft = findDraft(database, id);
+      if (draft.state === 'confirmed') throw new GoalDraftError('已启用的目标草稿不能清除', 409);
+      database.prepare('DELETE FROM v2_goal_drafts WHERE id=?').run(id);
+      database.exec('COMMIT');
+      return { id };
+    } catch (error) {
+      database.exec('ROLLBACK');
+      throw error;
+    }
+  });
+}
+
 export function updateGoalDraft(id: string, input: { message?: unknown; revision?: unknown; proposal?: unknown; reply?: unknown }) {
   const message = nonEmptyText(input.message, '自然语言输入', true)!;
   const reply = nonEmptyText(input.reply, 'Agent 回复', true)!;

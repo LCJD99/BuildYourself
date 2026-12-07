@@ -290,6 +290,7 @@ export interface V2Gateway {
   createGoalDraft(message: string, onReply?: (reply: string) => void): Promise<GoalDraftResult>;
   sendGoalDraftMessage(draftId: string, message: string, revision: number, onReply?: (reply: string) => void): Promise<GoalDraftResult>;
   getGoalDraft(draftId: string): Promise<GoalDraftSnapshot>;
+  deleteGoalDraft(draftId: string): Promise<{ id: string }>;
   confirmGoalDraft(draftId: string, revision: number): Promise<GoalConfirmationResult>;
   listGoals(): Promise<Goal[]>;
   getGoal(goalId: string): Promise<Goal>;

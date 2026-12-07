@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { MemoryV2Adapter } from '../app/v2/gateway';
 import { WorkspaceSession, type SessionIndexStorage } from '../app/v2/session/workspace-session';
 
@@ -16,6 +16,58 @@ function createMemoryStorage(): SessionIndexStorage {
 }
 
 describe('WorkspaceSession v0.2 flows', () => {
+  it('clears a saved goal draft from the gateway, local storage, and URL', async () => {
+    const gateway = new MemoryV2Adapter({ currentWeekStart: '2026-11-30', today: '2026-12-02' });
+    const storage = createMemoryStorage();
+    let search = '';
+    const session = new WorkspaceSession(gateway, {
+      storage,
+      urlSync: { readSearch: () => search, writeSearch: next => { search = next; } },
+      timeZone: 'Asia/Shanghai',
+      now: () => new Date('2026-12-02T03:00:00.000Z'),
+    });
+    await session.bootstrap();
+    await session.submitGoalDraftInput('我想学英语');
+    const draftId = session.getSnapshot().activeDraft!.draft.id;
+    session.openGoalDraftDrawer(draftId);
+    expect(search).toContain(`draftId=${draftId}`);
+
+    await session.clearActiveGoalDraft();
+
+    expect(session.getSnapshot().activeDraft).toBeNull();
+    expect(session.getSnapshot().draftReply).toBeNull();
+    expect(session.getSnapshot().pendingDraftMessage).toBeNull();
+    expect(session.getSnapshot().navigation.overlay).toEqual({ kind: 'goal-draft', draftId: null });
+    expect(search).not.toContain('draftId=');
+    expect(storage.getItem('buildyourself.v2.activeDraftId')).toBeNull();
+    await expect(gateway.getGoalDraft(draftId)).rejects.toMatchObject({ kind: 'not_found' });
+
+    const reloaded = new WorkspaceSession(gateway, { storage, timeZone: 'Asia/Shanghai' });
+    await reloaded.bootstrap(search);
+    expect(reloaded.getSnapshot().activeDraft).toBeNull();
+  });
+
+  it('keeps the saved draft and shows an error when clearing fails', async () => {
+    const gateway = new MemoryV2Adapter({ currentWeekStart: '2026-11-30', today: '2026-12-02' });
+    const storage = createMemoryStorage();
+    const session = new WorkspaceSession(gateway, {
+      storage,
+      timeZone: 'Asia/Shanghai',
+      now: () => new Date('2026-12-02T03:00:00.000Z'),
+    });
+    await session.bootstrap();
+    await session.submitGoalDraftInput('我想学英语');
+    const draftId = session.getSnapshot().activeDraft!.draft.id;
+    vi.spyOn(gateway, 'deleteGoalDraft').mockRejectedValueOnce(new Error('删除失败'));
+
+    await session.clearActiveGoalDraft();
+
+    expect(session.getSnapshot().activeDraft?.draft.id).toBe(draftId);
+    expect(session.getSnapshot().draftError?.message).toBe('删除失败');
+    expect(storage.getItem('buildyourself.v2.activeDraftId')).toBe(draftId);
+    expect(session.getSnapshot().busy.draft).toBe(false);
+  });
+
   it('completes end-to-end goal draft -> confirm -> weekly plan edit/confirm -> calendar sync', async () => {
     const gateway = new MemoryV2Adapter({ currentWeekStart: '2026-11-30', today: '2026-12-02' });
     const storage = createMemoryStorage();
