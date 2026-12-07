@@ -3,12 +3,11 @@
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Stat, StatLabel, StatValue, StatDescription } from '@/components/ui/stat';
-import { Status, StatusIndicator, StatusLabel } from '@/components/ui/status';
 
 import { Timeline, TimelineItem, TimelineDot, TimelineConnector, TimelineContent } from '@/components/ui/timeline';
 import { formatDateTimeCn } from '../domain/calendar';
 import type { WorkspaceSession, WorkspaceSnapshot } from '../session/workspace-session';
-import { ProgressBar } from './shared';
+import { formatContribution, ProgressBar } from './shared';
 
 export function AttributeDetailView({
   goalId,
@@ -35,12 +34,6 @@ export function AttributeDetailView({
 
   return (
     <>
-      <div className="space-y-3">
-        <span className="block font-mono text-xs uppercase tracking-widest text-ctp-subtext1">GOAL ATTRIBUTE</span>
-        <h1>{attribute.name}</h1>
-        <p>{attribute.description}</p>
-        <Status><StatusIndicator /><StatusLabel>目标属性</StatusLabel></Status>
-      </div>
 
       <Card className="rounded-xl border bg-card p-5 text-card-foreground shadow-sm sm:p-6">
         <div className="flex items-start justify-between gap-4 [&_p]:text-sm [&_p]:text-ctp-subtext1">
@@ -81,7 +74,7 @@ export function AttributeDetailView({
                 <span className="mt-2 size-2 shrink-0 rounded-full bg-foreground" />
                 <div>
                   <strong>
-                    +{record.amount}（累计 {record.cumulativeAmount}）· 完成度 {Math.round(record.assessment.completion * 100)}% · 置信度 {Math.round(record.assessment.confidence * 100)}%
+                    +{formatContribution(record.amount)}（累计 {formatContribution(record.cumulativeAmount)}）· 完成度 {Math.round(record.assessment.completion * 100)}% · 置信度 {Math.round(record.assessment.confidence * 100)}%
                   </strong>
                   <small>
                     {record.performedOn ?? '—'} · 提交于 {formatDateTimeCn(record.submittedAt, snapshot.timeZone)}

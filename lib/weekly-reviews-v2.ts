@@ -163,30 +163,15 @@ function loadWeekReviewContext(weekStart: string) {
 function normalizeFeedbackInput(input: {
   weekFeedback?: unknown;
   nextWeekFeedback?: unknown;
-  message?: unknown;
 }): { weekFeedback: string; nextWeekFeedback: string; userMessage: string } {
-  if (input.weekFeedback !== undefined || input.nextWeekFeedback !== undefined) {
-    if (typeof input.weekFeedback !== 'string' || !input.weekFeedback.trim()
-      || typeof input.nextWeekFeedback !== 'string' || !input.nextWeekFeedback.trim()) {
-      throw new GoalDraftError('请分别填写本周复盘意见和下周规划意见。', 400);
+  for (const [field, value] of [['weekFeedback', input.weekFeedback], ['nextWeekFeedback', input.nextWeekFeedback]] as const) {
+    if (value !== undefined && value !== null && typeof value !== 'string') {
+      throw new GoalDraftError(`${field} 必须是文本。`, 400);
     }
-    const weekFeedback = input.weekFeedback.trim();
-    const nextWeekFeedback = input.nextWeekFeedback.trim();
-    return {
-      weekFeedback,
-      nextWeekFeedback,
-      userMessage: `${weekFeedback}\n${nextWeekFeedback}`,
-    };
   }
-  if (typeof input.message !== 'string' || !input.message.trim()) {
-    throw new GoalDraftError('请填写本周复盘意见和下周规划意见。', 400);
-  }
-  const message = input.message.trim();
-  return {
-    weekFeedback: message,
-    nextWeekFeedback: message,
-    userMessage: message,
-  };
+  const weekFeedback = typeof input.weekFeedback === 'string' && input.weekFeedback.trim() ? input.weekFeedback.trim() : '无';
+  const nextWeekFeedback = typeof input.nextWeekFeedback === 'string' && input.nextWeekFeedback.trim() ? input.nextWeekFeedback.trim() : '无';
+  return { weekFeedback, nextWeekFeedback, userMessage: `${weekFeedback}\n${nextWeekFeedback}` };
 }
 
 export function getWeeklyReview(weekStart: string) {
@@ -263,7 +248,7 @@ export async function createWeeklyReview(input: { weekStart: unknown }) {
 
 export async function submitWeeklyReviewFeedback(
   weekStart: string,
-  input: { weekFeedback?: unknown; nextWeekFeedback?: unknown; message?: unknown },
+  input: { weekFeedback?: unknown; nextWeekFeedback?: unknown },
 ) {
   if (!validWeek(weekStart)) throw new GoalDraftError('周起始日期必须是有效的星期一。', 400);
   const { weekFeedback, nextWeekFeedback, userMessage } = normalizeFeedbackInput(input);

@@ -55,8 +55,7 @@ describe('v0.2 目标草稿 HTTP API', () => {
       method: 'DELETE',
     }), params(draft.id));
 
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ id: draft.id });
+    expect(response.status).toBe(204);
     expect((await getDraft(new Request('http://localhost'), params(draft.id))).status).toBe(404);
     expect((await (await listGoals()).json()).goals).toEqual([]);
 

@@ -63,6 +63,21 @@ async function enableGoal() {
 }
 
 describe('v0.2 首周规划 HTTP API', () => {
+  it('拖动指定行动时只修改该行动的日期并创建草稿，不调用模型', async () => {
+    const enabled = await enableGoal();
+    const { weekStart, weeklyPlanGeneration } = await enabled.json();
+    const first = weeklyPlanGeneration.plan;
+    const action = first.actions[0];
+    proposeWeeklyPlan.mockClear();
+    const response = await editWeeklyPlan(new Request(`http://localhost/api/v2/weekly-plans/${weekStart}/draft/messages`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ revision: first.revision, message: `请将行动 ID ${action.actionId} 的日期调整为 2026-11-25，其他行动保持不变。` }),
+    }), weekParams(weekStart));
+    expect(response.status).toBe(200);
+    const { plan } = await response.json();
+    expect(plan.actions[0]).toMatchObject({ actionId: action.actionId, scheduledDate: '2026-11-25' });
+    expect(proposeWeeklyPlan).not.toHaveBeenCalled();
+  });
   it('启用目标后生成可按周回读的草稿（含 actionId、日期和目标属性），确认前不改变生效规划', async () => {
     const enabled = await enableGoal();
     const { goal, goalId, weekStart, weeklyPlanGeneration } = await enabled.json();

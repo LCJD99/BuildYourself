@@ -52,6 +52,7 @@ describe('目标草稿 Agent 跨轮持久化', () => {
         clarifyingQuestions: [],
       },
     }));
+    outputs.push(outputs[0]); // 修正重试仍返回无效格式时，不得覆盖已保存的约束。
     const rejected = await sendMessage(new Request(`http://localhost/api/v2/goal-drafts/${first.id}/messages`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ message: '好的，请确认约束。', revision: first.revision }),

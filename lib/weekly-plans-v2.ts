@@ -595,7 +595,12 @@ export async function editWeeklyPlan(id: string, revisionValue: unknown, message
     const goalIds = JSON.parse(String((database.prepare('SELECT goal_ids_json FROM v2_weekly_plan_versions WHERE plan_id=? AND revision=?').get(id, revision) as { goal_ids_json: string }).goal_ids_json)) as string[];
     return { row, current, goals: listEnabledGoals().filter(goal => goalIds.includes(goal.id)) };
   });
-  const proposal = await proposeWeeklyPlan({ weekStart: String(initial.row.week_start), goals: initial.goals, currentPlan: { actions: initial.current }, message });
+  const dragMove = message.match(/^请将行动 ID (.+?) 的日期调整为 (\d{4}-\d{2}-\d{2})，其他行动保持不变。$/);
+  const movingAction = dragMove ? initial.current.find(action => action.id === dragMove[1]) : undefined;
+  if (dragMove && !movingAction) throw new GoalDraftError('找不到要移动的行动。', 404);
+  const proposal = dragMove && movingAction
+    ? { reply: `已将「${movingAction.title}」移到 ${dragMove[2]}。`, actions: [{ ...movingAction, operation: 'update' as const, date: dragMove[2] }] }
+    : await proposeWeeklyPlan({ weekStart: String(initial.row.week_start), goals: initial.goals, currentPlan: { actions: initial.current }, message });
   const actions = validateActions({ actions: proposal.actions, goals: initial.goals, weekStart: String(initial.row.week_start), previous: initial.current });
   if (JSON.stringify(goalSnapshot(listEnabledGoals())) !== JSON.stringify(goalSnapshot(initial.goals))) {
     throw new GoalDraftError('相关目标发生变化，请刷新后重新调整规划。', 409);

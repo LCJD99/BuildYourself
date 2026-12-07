@@ -371,6 +371,7 @@ export class WorkspaceSession {
       this.update({
         activeDraft: null,
         draftReply: null,
+        draftError: null,
         pendingDraftMessage: null,
         streamingDraftReply: '',
         goalConfirmRecovery: null,

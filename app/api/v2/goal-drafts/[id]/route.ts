@@ -16,7 +16,8 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
 export async function DELETE(_request: Request, context: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await context.params;
-    return Response.json(deleteGoalDraft(id));
+    deleteGoalDraft(id);
+    return new Response(null, { status: 204 });
   } catch (error) {
     return apiError(error, '无法清除目标草稿');
   }

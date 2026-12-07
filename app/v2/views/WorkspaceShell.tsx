@@ -1,7 +1,7 @@
 'use client';
 
-import { useState } from 'react';
-import { Plus, CircleCheck, CalendarDays, Target, CalendarRange, RefreshCw, ArrowLeft, Menu, Sparkles } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Plus, CircleCheck, CalendarDays, Target, CalendarRange, ArrowLeft, Menu, Sparkles, GripVertical } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
@@ -23,6 +23,7 @@ import { ErrorBanner, routeTitle } from './shared';
 import { TodayView } from './TodayView';
 import { WeeklyPlanView } from './WeeklyPlanView';
 import { WeeklyReviewView } from './WeeklyReviewView';
+import { WorkspaceAssistantDrawer } from './WorkspaceAssistantDrawer';
 
 export function WorkspaceShell({
   session,
@@ -35,19 +36,23 @@ export function WorkspaceShell({
 }) {
   const { route, overlay } = snapshot.navigation;
   const [navOpen, setNavOpen] = useState(false);
+  const [assistantOpen, setAssistantOpen] = useState(false);
   const todayActions = snapshot.calendarDays[snapshot.today]?.actions ?? [];
   const pendingTodayCount = todayActions.filter(item => item.completion === null || item.completion < 1).length;
   const nav = [
-    { label: '今日行动', icon: CircleCheck, active: route.view === 'today', count: pendingTodayCount, run: () => session.navigate({ view: 'today' }) },
+    { label: '今日待办', icon: CircleCheck, active: route.view === 'today', count: pendingTodayCount, run: () => session.navigate({ view: 'today' }) },
     { label: '每周规划', icon: CalendarDays, active: route.view === 'weekly-plan', run: () => session.navigate({ view: 'weekly-plan', weekStart: snapshot.currentWeekStart }) },
     { label: '长期目标', icon: Target, active: ['goals', 'goal', 'attribute'].includes(route.view), count: snapshot.goals.length, run: () => session.navigate({ view: 'goals' }) },
     { label: '进度日历', icon: CalendarRange, active: route.view === 'calendar', run: () => session.navigate({ view: 'calendar', month: monthOfDate(snapshot.today), date: snapshot.today }) },
-    { label: '周复盘', icon: RefreshCw, active: route.view === 'review', run: () => session.navigate({ view: 'review', weekStart: snapshot.currentWeekStart }) },
   ];
+  const [navOrder, setNavOrder] = useState<string[]>(['今日待办', '每周规划', '长期目标', '进度日历']);
+  const [draggedNav, setDraggedNav] = useState<string | null>(null);
+  useEffect(() => { try { const saved = JSON.parse(localStorage.getItem('buildyourself-nav-order') ?? 'null'); if (Array.isArray(saved) && saved.length === 4 && ['今日待办', '每周规划', '长期目标', '进度日历'].every(label => saved.includes(label))) setNavOrder(saved); } catch { /* use the default order */ } }, []);
+  const orderedNav = [...nav].sort((a, b) => navOrder.indexOf(a.label) - navOrder.indexOf(b.label));
   const sidebar = <div className="flex h-full min-h-0 flex-col gap-5 bg-ctp-mantle p-4">
-    <div className="flex items-center gap-3 px-2 py-2"><span className="grid size-9 place-items-center rounded-lg border text-lg font-semibold">枝</span><div><strong className="block">BuildYourself</strong><span className="text-xs text-ctp-subtext1">长期目标与行动管理</span></div></div>
+    <Button type="button" variant="ghost" className="h-auto w-full justify-start gap-3 px-2 py-2 text-left hover:bg-background" aria-label="打开工作空间助手" title="打开工作空间助手" onClick={() => { setNavOpen(false); setAssistantOpen(true); }}><span className="grid size-9 place-items-center rounded-lg border text-lg font-semibold">枝</span><span className="min-w-0"><strong className="block">BuildYourself</strong><span className="block text-xs font-normal text-ctp-subtext1">长期目标与行动管理</span></span><Sparkles className="ml-auto size-4 text-ctp-mauve" /></Button>
     <Button className="transition-transform duration-200 motion-safe:hover:scale-[1.05]" onClick={() => { setNavOpen(false); session.startNewGoalDraft(); }}><Plus /> 新建长期目标</Button>
-    <nav aria-label="主导航" className="space-y-1">{nav.map(item => <Button key={item.label} variant="ghost" aria-current={item.active ? 'page' : undefined} className={`w-full justify-start transition-colors duration-200 ${item.active ? 'border-l-2 border-l-ctp-mauve bg-ctp-crust text-foreground ring-1 ring-inset ring-ctp-surface0 hover:bg-ctp-crust hover:text-foreground' : 'hover:bg-background hover:text-ctp-mauve'}`} onClick={() => { setNavOpen(false); void item.run(); }}><item.icon />{item.label}{item.count !== undefined && <Badge variant="outline" className="ml-auto">{item.count}</Badge>}</Button>)}</nav>
+    <nav aria-label="主导航" className="space-y-1">{orderedNav.map(item => <div key={item.label} draggable onDragStart={event => { event.dataTransfer.effectAllowed = 'move'; setDraggedNav(item.label); }} onDragEnd={() => setDraggedNav(null)} onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); if (!draggedNav || draggedNav === item.label) return; setNavOrder(current => { const next = current.filter(label => label !== draggedNav); next.splice(next.indexOf(item.label), 0, draggedNav); localStorage.setItem('buildyourself-nav-order', JSON.stringify(next)); return next; }); setDraggedNav(null); }} className="cursor-grab active:cursor-grabbing"><Button variant="ghost" aria-current={item.active ? 'page' : undefined} className={`w-full justify-start transition-colors duration-200 ${item.active ? 'border-l-2 border-l-ctp-mauve bg-ctp-crust text-foreground ring-1 ring-inset ring-ctp-surface0 hover:bg-ctp-crust hover:text-foreground' : 'hover:bg-background hover:text-ctp-mauve'}`} onClick={() => { setNavOpen(false); void item.run(); }}><GripVertical aria-hidden="true" className="size-3 opacity-50" /><item.icon />{item.label}{item.count !== undefined && <Badge variant="outline" className="ml-auto">{item.count}</Badge>}</Button></div>)}</nav>
     <Separator />
     <div className="flex items-center justify-between px-2 text-xs text-ctp-subtext1"><span>我的长期目标</span><span>{snapshot.goals.length}</span></div>
     <Scroller className="min-h-0 flex-1">{snapshot.goals.map(goal => <Button key={goal.id} variant="ghost" className={`h-auto w-full justify-start py-2 text-left ${(route.view === 'goal' || route.view === 'attribute') && route.goalId === goal.id ? 'border-l-2 border-l-ctp-mauve bg-ctp-crust text-foreground ring-1 ring-inset ring-ctp-surface0' : ''}`} onClick={() => { setNavOpen(false); void session.navigate({ view: 'goal', goalId: goal.id }); }}><Target /><span className="min-w-0"><strong className="block truncate">{goal.title}</strong><small className="text-ctp-subtext1">{goal.attributes.length} 个属性</small></span></Button>)}</Scroller>
@@ -96,6 +101,7 @@ export function WorkspaceShell({
       </section>
 
       {overlay.kind === 'goal-draft' && <GoalDraftDrawer session={session} snapshot={snapshot} />}
+      {assistantOpen && <WorkspaceAssistantDrawer session={session} snapshot={snapshot} onClose={() => setAssistantOpen(false)} />}
       {overlay.kind === 'feedback' && (
         <FeedbackModal
           actionId={overlay.actionId}

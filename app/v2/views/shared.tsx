@@ -59,6 +59,10 @@ export function formatCompletionPercent(value: number | null): string {
   return `${Math.round(value * 100)}%`;
 }
 
+export function formatContribution(value: number): string {
+  return value.toFixed(2);
+}
+
 export function sourceLabel(source: 'planned' | 'unplanned' | 'misc'): string {
   if (source === 'planned') return '计划内';
   if (source === 'unplanned') return '计划外';
@@ -89,7 +93,7 @@ export function generationStatusLabel(status: WeeklyPlanGenerationStatus): strin
 export function routeTitle(route: Route): string {
   switch (route.view) {
     case 'today':
-      return '今日行动';
+      return '今日待办';
     case 'weekly-plan':
       return '每周规划';
     case 'goals':

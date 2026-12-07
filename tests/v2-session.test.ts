@@ -41,6 +41,7 @@ describe('WorkspaceSession v0.2 flows', () => {
     expect(search).not.toContain('draftId=');
     expect(storage.getItem('buildyourself.v2.activeDraftId')).toBeNull();
     await expect(gateway.getGoalDraft(draftId)).rejects.toMatchObject({ kind: 'not_found' });
+    expect(session.getSnapshot().goals).toEqual([]);
 
     const reloaded = new WorkspaceSession(gateway, { storage, timeZone: 'Asia/Shanghai' });
     await reloaded.bootstrap(search);

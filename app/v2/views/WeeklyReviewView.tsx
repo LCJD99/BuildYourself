@@ -15,10 +15,12 @@ export function WeeklyReviewView({
   weekStart,
   session,
   snapshot,
+  onWeekChange,
 }: {
   weekStart: string;
   session: WorkspaceSession;
   snapshot: WorkspaceSnapshot;
+  onWeekChange?: (weekStart: string) => void;
 }) {
   const [weekFeedback, setWeekFeedback] = useState('');
   const [nextWeekFeedback, setNextWeekFeedback] = useState('');
@@ -26,15 +28,15 @@ export function WeeklyReviewView({
   const reviewSnapshot = snapshot.weeklyReviews[weekStart] ?? null;
   const review = reviewSnapshot?.review ?? null;
   const isBusy = snapshot.busy.review;
+  const changeWeek = (next: string) => { if (onWeekChange) onWeekChange(next); else void session.navigate({ view: 'review', weekStart: next }); };
 
   async function handleSubmitFeedback(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const w = weekFeedback.trim();
     const n = nextWeekFeedback.trim();
-    if (!w || !n) return;
     await session.submitWeeklyReviewFeedback(weekStart, {
-      weekFeedback: w,
-      nextWeekFeedback: n,
+      weekFeedback: w || '无',
+      nextWeekFeedback: n || '无',
     });
   }
 
@@ -51,21 +53,21 @@ export function WeeklyReviewView({
             <Button variant="outline"
               type="button"
               aria-label="上一周复盘"
-              onClick={() => void session.navigate({ view: 'review', weekStart: shiftWeekStart(weekStart, -1) })}
+              onClick={() => changeWeek(shiftWeekStart(weekStart, -1))}
             >
               ‹
             </Button>
             <Button
               type="button"
               className=""
-              onClick={() => void session.navigate({ view: 'review', weekStart: snapshot.currentWeekStart })}
+              onClick={() => changeWeek(snapshot.currentWeekStart)}
             >
               本周
             </Button>
             <Button variant="outline"
               type="button"
               aria-label="下一周复盘"
-              onClick={() => void session.navigate({ view: 'review', weekStart: shiftWeekStart(weekStart, 1) })}
+              onClick={() => changeWeek(shiftWeekStart(weekStart, 1))}
             >
               ›
             </Button>
@@ -128,7 +130,6 @@ export function WeeklyReviewView({
               <label className="block space-y-2 text-sm font-medium [&_textarea]:w-full">
                 <span>对本周规划与执行的意见</span>
                 <Textarea
-                  required
                   value={weekFeedback}
                   disabled={isBusy}
                   onChange={event => setWeekFeedback(event.target.value)}
@@ -139,7 +140,6 @@ export function WeeklyReviewView({
               <label className="block space-y-2 text-sm font-medium [&_textarea]:w-full">
                 <span>对下周规划的建议与约束</span>
                 <Textarea
-                  required
                   value={nextWeekFeedback}
                   disabled={isBusy}
                   onChange={event => setNextWeekFeedback(event.target.value)}
@@ -147,8 +147,8 @@ export function WeeklyReviewView({
                 />
               </label>
 
-              <Button type="submit" className="inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary hover:shadow-sm disabled:opacity-50" disabled={isBusy || !weekFeedback.trim() || !nextWeekFeedback.trim()}>
-                {isBusy ? '生成下周草稿中…' : '提交意见并生成下周草稿 →'}
+              <Button type="submit" className="inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary hover:shadow-sm disabled:opacity-50" disabled={isBusy}>
+                {isBusy ? '生成下周草稿中…' : '生成下周草稿 →'}
               </Button>
             </form>
           ) : (

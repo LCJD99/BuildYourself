@@ -4,11 +4,23 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Status, StatusIndicator, StatusLabel } from '@/components/ui/status';
 import { CircularProgressCombined } from '@/components/ui/circular-progress';
+import { GripVertical } from 'lucide-react';
 
 import { Stat, StatLabel, StatValue, StatDescription } from '@/components/ui/stat';
+import { useEffect, useState } from 'react';
 import { formatDateCn } from '../domain/calendar';
 import type { WorkspaceSession, WorkspaceSnapshot } from '../session/workspace-session';
 import { formatCompletionPercent, GoalBadgeList, sourceLabel, sourceStatusVariant } from './shared';
+
+const DAILY_QUOTES = [
+  '不必一次做到完美，先完成今天能做的一小步。',
+  '稳定的行动，比偶尔的全力以赴更有力量。',
+  '把注意力放回当下，你正在为自己积累改变。',
+  '今天的每一点投入，都会成为明天的底气。',
+  '允许节奏有快有慢，只要方向仍然清晰。',
+  '先开始，再做好；行动会让答案慢慢出现。',
+  '照顾好精力，也照顾好想变好的自己。',
+];
 
 export function TodayView({
   session,
@@ -17,26 +29,52 @@ export function TodayView({
   session: WorkspaceSession;
   snapshot: WorkspaceSnapshot;
 }) {
+  const [actionOrder, setActionOrder] = useState<string[]>([]);
+  const [draggedAction, setDraggedAction] = useState<string | null>(null);
   const day = snapshot.calendarDays[snapshot.today];
   const actions = day?.actions ?? [];
+  const orderedActions = [...actions].sort((a, b) => {
+    const aIndex = actionOrder.indexOf(a.actionId);
+    const bIndex = actionOrder.indexOf(b.actionId);
+    return (aIndex < 0 ? Number.MAX_SAFE_INTEGER : aIndex) - (bIndex < 0 ? Number.MAX_SAFE_INTEGER : bIndex);
+  });
   const weekBundle = snapshot.weeklyPlans[snapshot.currentWeekStart];
   const completedCount = actions.filter(item => item.completion !== null && item.completion >= 1).length;
   const recentMisc = snapshot.recentMiscIds
     .map(id => snapshot.feedbackRecords[id])
     .filter((item): item is NonNullable<typeof item> => Boolean(item && item.kind === 'misc'));
 
+  useEffect(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(`buildyourself-action-order:${snapshot.today}`) ?? '[]');
+      if (Array.isArray(saved) && saved.every(id => typeof id === 'string')) setActionOrder(saved);
+    } catch { /* use the current action order */ }
+  }, [snapshot.today]);
+
+  function moveAction(targetId: string) {
+    if (!draggedAction || draggedAction === targetId) return;
+    setActionOrder(current => {
+      const ids = orderedActions.map(action => action.actionId).filter(id => id !== draggedAction);
+      ids.splice(ids.indexOf(targetId), 0, draggedAction);
+      localStorage.setItem(`buildyourself-action-order:${snapshot.today}`, JSON.stringify(ids));
+      return ids;
+    });
+    setDraggedAction(null);
+  }
+
   const weekStatusText = weekBundle?.activePlan
     ? `已确认 v${weekBundle.activeRevision}`
     : weekBundle?.draft
       ? `待确认草稿 v${weekBundle.draft.revision}`
       : '尚未生成';
+  const quoteIndex = Math.floor(Date.parse(`${snapshot.today}T00:00:00Z`) / 86400000) % DAILY_QUOTES.length;
 
   return (
     <>
       <div className="flex flex-col justify-between gap-6 md:flex-row md:items-end [&_p]:mt-3 [&_p]:max-w-3xl [&_p]:text-sm [&_p]:leading-6 [&_p]:text-ctp-subtext1">
         <div>
-          <span className="block font-mono text-xs uppercase tracking-widest text-ctp-subtext1">{formatDateCn(snapshot.today)} · {snapshot.timeZone}</span>
-          <h1>今天的行动清单</h1>
+          <h1>今天的待办清单</h1>
+          <span className="mt-1 block text-sm text-ctp-subtext1">{formatDateCn(snapshot.today)}</span>
           <p>
             仅展示已确认周规划的今日安排与当天有收益的计划外行动。完成后直接用自然语言反馈，由 Agent 评估完成度、置信度与属性贡献。
           </p>
@@ -46,32 +84,40 @@ export function TodayView({
           className="inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary hover:shadow-sm disabled:opacity-50"
           onClick={() => session.openFeedbackModal({ defaultDate: snapshot.today })}
         >
-          自然语言反馈 / 补充事情 <span>→</span>
+          补充事情 / 反馈 <span>→</span>
         </Button>
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-3">
-        <Button
-          type="button"
-          variant="ghost" className="h-auto w-full p-0 text-left"
-          onClick={() => void session.navigate({ view: 'goals' })}
-        >
-          <Stat className="w-full"><StatLabel>已启用长期目标</StatLabel><StatValue>{snapshot.goals.length}</StatValue><StatDescription>查看目标与属性进展</StatDescription></Stat>
-        </Button>
-
+      <div className="grid auto-rows-fr grid-cols-2 gap-3 sm:grid-cols-[1fr_0.5fr_0.5fr_minmax(0,1.5fr)] [&>*]:h-full [&_[data-slot=stat]]:gap-x-2 [&_[data-slot=stat]]:p-2.5 [&_[data-slot=stat-value]]:text-xl">
         <Stat>
-          <StatLabel>今日行动</StatLabel>
+          <StatLabel>今日待办</StatLabel>
           <StatValue>{completedCount}<small> / {actions.length}</small></StatValue>
           <StatDescription>已完整反馈 / 今日总计</StatDescription>
         </Stat>
 
         <Button
           type="button"
-          variant="ghost" className="h-auto w-full p-0 text-left"
+          variant="ghost" className="h-full w-full p-0 text-left"
+          onClick={() => void session.navigate({ view: 'goals' })}
+        >
+          <Stat className="h-full w-full"><StatLabel>已启用长期目标</StatLabel><StatValue>{snapshot.goals.length}</StatValue></Stat>
+        </Button>
+
+        <Button
+          type="button"
+          variant="ghost" className="h-full w-full p-0 text-left"
           onClick={() => void session.navigate({ view: 'weekly-plan', weekStart: snapshot.currentWeekStart })}
         >
-          <Stat className="w-full"><StatLabel>本周规划状态</StatLabel><StatValue className="text-lg">{weekStatusText}</StatValue><StatDescription>{weekBundle?.draft ? '点击核对并确认草稿' : '查看或调整本周规划'}</StatDescription></Stat>
+          <Stat className="h-full w-full"><StatLabel>本周规划状态</StatLabel><StatValue className="text-lg">{weekStatusText}</StatValue></Stat>
         </Button>
+
+        <div className="flex min-w-0 items-center gap-3 rounded-lg border border-ctp-mauve/20 bg-ctp-mauve/5 px-3 py-2.5">
+          <span aria-hidden="true" className="text-xl">✦</span>
+          <div className="min-w-0">
+            <span className="block text-xs font-medium text-ctp-mauve">每日一句</span>
+            <p className="mt-0.5 text-sm leading-5">{DAILY_QUOTES[quoteIndex]}</p>
+          </div>
+        </div>
       </div>
 
       <Card className="rounded-xl border bg-card p-5 text-card-foreground shadow-sm sm:p-6">
@@ -124,9 +170,18 @@ export function TodayView({
           </div>
         ) : (
           <div className="space-y-3">
-            {actions.map(action => {
+            {orderedActions.map(action => {
               return (
-                <Card className="flex flex-col gap-4 p-4 sm:flex-row sm:items-center" key={action.actionId}>
+                <Card
+                  key={action.actionId}
+                  draggable
+                  onDragStart={event => { event.dataTransfer.effectAllowed = 'move'; setDraggedAction(action.actionId); }}
+                  onDragEnd={() => setDraggedAction(null)}
+                  onDragOver={event => event.preventDefault()}
+                  onDrop={event => { event.preventDefault(); moveAction(action.actionId); }}
+                  className={`flex flex-col gap-4 p-4 transition-opacity sm:flex-row sm:items-center ${draggedAction === action.actionId ? 'opacity-50' : 'cursor-grab active:cursor-grabbing'}`}
+                >
+                  <GripVertical aria-label="拖动调整行动顺序" className="size-4 shrink-0 self-center text-ctp-subtext1" />
                   <CircularProgressCombined value={action.completion === null ? null : Math.round(action.completion * 100)} size={44} aria-label={formatCompletionPercent(action.completion)} />
                   <div className="min-w-0 flex-1 space-y-2 text-sm [&_p]:text-ctp-subtext1">
                     <div className="flex flex-wrap items-center gap-2">

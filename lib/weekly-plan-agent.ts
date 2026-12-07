@@ -21,6 +21,8 @@ const systemPrompt = `你是务实的每周行动规划助手，负责把已启�
 
 根据 task 区分情况：generate_weekly_plan 为本周制定初始行动；add_goal_to_weekly_plan 在保留现有行动的基础上为指定目标安排具体行动；revise_weekly_plan 根据 userMessage 修改相关行动，保留不受影响的行动。requiredGoals 和 requiredGoalIds 中每个目标，以及 focusGoalId 指定的目标，均须通过新增或修改行动覆盖；所用属性必须属于关联目标。只返回新增或修改的行动，系统会保留未列出的旧行动。现有规划无需改变时返回空 actions；不要声称支持删除或应用了未返回的修改。
 
+输出协议：整条回复必须是一个可被标准 JSON.parse 直接解析的 JSON 对象。第一个字符为 {，最后一个字符为 }；不要输出 Markdown 代码围栏、前言、后记、注释或多余对象。所有键和字符串使用英文双引号；字符串内的双引号、反斜杠和换行必须按 JSON 规则转义，不要使用尾逗号。输出前自行检查完整的括号、引号及逗号。
+
 只返回一个 JSON 对象，不要 Markdown：{"reply":"中文说明","actions":[{"operation":"add 或 update","id":"仅 update 时填写现有行动的准确 ID","title":"具体行动名称","description":"行动内容与完成标准","date":"YYYY-MM-DD","goalIds":["目标 ID"],"attributeIds":["属性 ID"]}]}。每项行动必须关联输入中的至少一个已启用目标及至少一个属于所关联目标的属性，日期必须属于输入 days，不安排具体时刻。每项必须明确 operation：update 逐字复制 currentPlan 中准确的行动 ID，add 省略 id；不得从标题推断行动身份。`
 
 function invokePi(prompt: string): Promise<string> {
@@ -110,7 +112,7 @@ export async function proposeWeeklyPlan(input: {
   requiredGoals?: GoalV2[];
   message?: string;
 }): Promise<WeeklyPlanAgentResult> {
-  const result = parseResult(await invokePi(JSON.stringify({
+  const request = {
     task: input.focusGoalId ? 'add_goal_to_weekly_plan' : input.currentPlan ? 'revise_weekly_plan' : 'generate_weekly_plan',
     weekStart: input.weekStart,
     days: Array.from({ length: 7 }, (_, index) => new Date(new Date(`${input.weekStart}T00:00:00.000Z`).getTime() + index * 86_400_000).toISOString().slice(0, 10)),
@@ -120,8 +122,28 @@ export async function proposeWeeklyPlan(input: {
     requiredGoals: input.requiredGoals ?? [],
     currentPlan: input.currentPlan,
     userMessage: input.message ?? null,
-  })), new Set(input.currentPlan?.actions.map(action => action.id) ?? []));
-  if (!input.currentPlan && result.actions.length === 0) throw new GoalDraftError('PI Agent 没有为本周生成任何行动。', 502);
+  };
+  const existingActionIds = new Set(input.currentPlan?.actions.map(action => action.id) ?? []);
+  const validate = (response: string) => {
+    const result = parseResult(response, existingActionIds);
+    if (!input.currentPlan && result.actions.length === 0) throw new GoalDraftError('PI Agent 没有为本周生成任何行动。', 502);
+    return result;
+  };
+  const response = await invokePi(JSON.stringify(request));
+  let result: WeeklyPlanAgentResult;
+  try {
+    result = validate(response);
+  } catch (error) {
+    if (!(error instanceof GoalDraftError) || error.status !== 502) throw error;
+    const correction = JSON.stringify({
+      task: 'repair_weekly_plan_response',
+      originalRequest: request,
+      previousResponse: response,
+      validationError: error.message,
+      instruction: '请根据原请求修正回复，输出一个完整、可解析的 JSON 对象；保留原意，不得编造或更改现有行动、目标和属性 ID。',
+    });
+    result = validate(await invokePi(correction));
+  }
   // New actions receive their stable IDs in the persistence layer; the provider never owns identity.
   return result;
 }

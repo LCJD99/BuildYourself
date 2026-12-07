@@ -259,5 +259,19 @@ export async function proposeGoalDraft(input: {
   transcript: Array<{ role: 'user' | 'assistant'; message: string }>;
   currentDraft: Omit<GoalDraftV2, 'transcript' | 'updatedAt' | 'state' | 'confirmedGoalId'> | null;
 }, onReply?: (reply: string) => void): Promise<GoalDraftAgentResult> {
-  return parseAgentResult(await runPi(promptFor(input), onReply));
+  const prompt = promptFor(input);
+  const response = await runPi(prompt, onReply);
+  try {
+    return parseAgentResult(response);
+  } catch (error) {
+    if (!(error instanceof GoalDraftError) || error.status !== 502) throw error;
+    const correction = JSON.stringify({
+      task: 'repair_goal_draft_format',
+      originalInput: JSON.parse(prompt),
+      previousResponse: response,
+      validationError: error.message,
+      instruction: '修正返回格式并重新输出完整 JSON。constraints.items 必须是非空字符串数组；title、description 和属性的 name、description 若提供，必须是非空字符串。保留所有已知限制，不得添加用户未提供的事实。',
+    });
+    return parseAgentResult(await runPi(correction));
+  }
 }

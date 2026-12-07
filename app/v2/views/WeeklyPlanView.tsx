@@ -10,9 +10,11 @@ import type { WorkspaceSession, WorkspaceSnapshot } from '../session/workspace-s
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Banner, BannerTitle, BannerDescription } from '@/components/ui/banner';
 import { Badge } from '@/components/ui/badge';
-import { Kanban, KanbanBoard, KanbanColumn, KanbanItem } from '@/components/ui/kanban';
 import { Status, StatusIndicator, StatusLabel } from '@/components/ui/status';
 import { ErrorBanner, generationStatusLabel, generationStatusVariant, GoalBadgeList } from './shared';
+import { WeeklyReviewResultView } from './WeeklyReviewResultView';
+import { WeeklyReviewDialog } from './WeeklyReviewDialog';
+import { CalendarCheck2, ChevronDown } from 'lucide-react';
 
 export function WeeklyPlanView({
   weekStart,
@@ -24,7 +26,11 @@ export function WeeklyPlanView({
   snapshot: WorkspaceSnapshot;
 }) {
   const [message, setMessage] = useState('');
+  const [draggedAction, setDraggedAction] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<'draft' | 'active'>('draft');
+  const [reviewWeek, setReviewWeek] = useState<string | null>(null);
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const [reviewResultOnly, setReviewResultOnly] = useState(false);
 
   const bundle = snapshot.weeklyPlans[weekStart];
   const draft = bundle?.draft ?? null;
@@ -35,6 +41,7 @@ export function WeeklyPlanView({
   const isBusy = snapshot.busy.weeklyPlan;
   const days = Array.from({ length: 7 }, (_, index) => addCalendarDays(weekStart, index));
   const columns = Object.fromEntries(days.map(day => [day, shownPlan?.actions.filter(action => action.scheduledDate === day) ?? []]));
+  const review = snapshot.weeklyReviews[weekStart]?.review ?? null;
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -44,6 +51,38 @@ export function WeeklyPlanView({
     setMessage('');
   }
 
+  function handleInputKeyDown(event: React.KeyboardEvent<HTMLTextAreaElement>) {
+    if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing || event.keyCode === 229) return;
+    event.preventDefault();
+    if (!isBusy && message.trim()) event.currentTarget.form?.requestSubmit();
+  }
+
+  function openReview(resultOnly = false) {
+    setReviewWeek(weekStart);
+    setReviewOpen(true);
+    setReviewResultOnly(resultOnly);
+    void session.loadWeeklyReview(weekStart);
+  }
+
+  const reviewCard = (
+    <div className="flex min-h-40 min-w-0 flex-col gap-2 rounded-lg border border-ctp-blue/30 bg-ctp-blue/5 p-3">
+      <div className="flex flex-col gap-1 text-sm [&_span]:text-xs [&_span]:text-ctp-subtext1"><strong>周复盘</strong><span>{formatWeekRangeCn(weekStart)}</span></div>
+      <WeeklyReviewResultView weekStart={weekStart} session={session} snapshot={snapshot} onStart={() => openReview(true)} compact />
+    </div>
+  );
+
+  const reviewAction = (
+    <Button
+      type="button"
+      variant="outline"
+      className="w-full justify-start gap-2 border-ctp-blue/30 bg-ctp-blue/5 px-3 py-2 text-left text-xs hover:bg-ctp-blue/10"
+      onClick={() => openReview(false)}
+    >
+      <CalendarCheck2 className="size-4 shrink-0 text-ctp-blue" />
+      <span><strong className="block">周复盘</strong><span className="block font-normal text-ctp-subtext1">{review ? (review.status === 'draft_generated' ? '查看复盘结果' : '继续填写反馈') : '生成本周总结'}</span></span>
+    </Button>
+  );
+
   return (
     <>
       <div className="space-y-3">
@@ -51,7 +90,7 @@ export function WeeklyPlanView({
         <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start [&_p]:mt-3 [&_p]:max-w-3xl [&_p]:text-sm [&_p]:leading-6 [&_p]:text-ctp-subtext1">
           <div>
             <h1>每周规划（{formatWeekRangeCn(weekStart)}）</h1>
-            <p>支持用自然语言调整草稿版行动分布；确认后才会成为该周生效规划并反映在日历与今日视图中。</p>
+            <p>拖动任务到其他日期，或用自然语言调整；确认后生效。</p>
           </div>
           <div className="flex shrink-0 items-center gap-1 [&_button]:rounded-md [&_button]:border [&_button]:px-3 [&_button]:py-1.5 [&_button]:text-sm [&_button:hover]:bg-accent">
             <Button variant="outline"
@@ -105,8 +144,8 @@ export function WeeklyPlanView({
         </Banner>
       )}
 
-      <Card className="rounded-xl border bg-card p-5 text-card-foreground shadow-sm sm:p-6">
-        <div className="mb-5 flex flex-wrap items-start justify-between gap-4 [&_h2]:mt-1">
+      <Card className="rounded-xl border bg-card p-4 text-card-foreground shadow-sm sm:p-5">
+        <div className="mb-3 flex flex-wrap items-start justify-between gap-3 [&_h2]:mt-1">
           <div>
             <span className="block font-mono text-xs uppercase tracking-widest text-ctp-subtext1">PLAN VERSIONS</span>
             <h2>
@@ -123,51 +162,58 @@ export function WeeklyPlanView({
         </div>
 
         {draft && activePlan && (
-          <Tabs value={viewMode} onValueChange={value => setViewMode(value as "draft" | "active")}>
+          <Tabs value={viewMode} onValueChange={value => setViewMode(value as "draft" | "active")} className="mb-2">
             <TabsList aria-label="规划版本切换"><TabsTrigger value="draft">待确认草稿（v{draft.revision}）</TabsTrigger><TabsTrigger value="active">当前生效规划（v{activePlan.revision}）</TabsTrigger></TabsList>
           </Tabs>
         )}
 
         {reply && (
-          <div className="my-4 space-y-1 rounded-lg bg-muted p-4 text-sm [&_span]:font-medium">
-            <span>Agent 说明</span>
+          <div className="my-3 space-y-1 rounded-lg bg-muted px-3 py-2 text-sm [&_span]:font-medium">
+            <span>规划说明</span>
             <p>{reply}</p>
           </div>
         )}
 
         {!shownPlan ? (
-          <div className="space-y-3 rounded-lg border border-dashed p-6 text-sm text-ctp-subtext1 [&_strong]:text-foreground">
+          <div className="space-y-2 rounded-lg border border-dashed px-4 py-5 text-sm text-ctp-subtext1 [&_strong]:text-foreground">
             <strong>该周暂无已生成的规划</strong>
             <p>确认新长期目标或完成上周周复盘后，系统会自动生成本周或下周的规划草稿。</p>
           </div>
-        ) : shownPlan.actions.length === 0 ? (
-          <div className="space-y-3 rounded-lg border border-dashed p-6 text-sm text-ctp-subtext1 [&_strong]:text-foreground">
-            <strong>该版本中暂无行动安排</strong>
-            <p>可以通过下方自然语言输入框让 Agent 补充或调整行动。</p>
-          </div>
         ) : (
-          <Kanban sensors={[]} value={columns} getItemValue={action => `${action.actionId}-${action.scheduledDate}`} getItemLabel={action => action.title}>
-            <KanbanBoard className="grid grid-flow-col auto-cols-[minmax(160px,1fr)] gap-3 overflow-x-auto pb-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
               {days.map((day, index) => (
-                <KanbanColumn key={day} value={day} className="flex min-h-48 flex-col gap-2 rounded-lg border border-ctp-surface0 bg-ctp-mantle p-3">
+                <div key={day} className="flex min-h-40 min-w-0 flex-col gap-2 rounded-lg border border-ctp-surface0 bg-ctp-mantle p-3" onDragOver={event => { if (draggedAction && !isBusy) event.preventDefault(); }} onDrop={event => { event.preventDefault(); const action = shownPlan.actions.find(item => item.actionId === draggedAction); setDraggedAction(null); if (!action || action.scheduledDate === day || isBusy) return; void session.sendWeeklyPlanMessage(weekStart, `请将行动 ID ${action.actionId} 的日期调整为 ${day}，其他行动保持不变。`); }}>
                   <div className="flex flex-col gap-1 text-sm [&_span]:text-xs [&_span]:text-ctp-subtext1"><strong>周{["一", "二", "三", "四", "五", "六", "日"][index]}</strong><span>{formatDateCn(day)}</span></div>
                   {columns[day].map(action => (
-                    <KanbanItem key={`${action.actionId}-${action.scheduledDate}`} value={`${action.actionId}-${action.scheduledDate}`} className="space-y-2 rounded-lg border bg-card p-3 text-sm shadow-sm [&_p]:text-xs [&_p]:text-ctp-subtext1">
+                    <div key={`${action.actionId}-${action.scheduledDate}`} draggable={!isBusy && shownPlan === (draft ?? activePlan)} onDragStart={event => { event.dataTransfer.effectAllowed = 'move'; setDraggedAction(action.actionId); }} onDragEnd={() => setDraggedAction(null)} className="cursor-grab space-y-2 rounded-lg border bg-card p-3 text-sm shadow-sm active:cursor-grabbing [&_p]:text-xs [&_p]:text-ctp-subtext1">
                       <GoalBadgeList goals={action.goals} onSelectGoal={goalId => void session.navigate({ view: "goal", goalId })} />
-                      {shownPlan.status === "confirmed" ? (
-                        <Button type="button" variant="link" className="h-auto whitespace-normal p-0 text-left font-semibold" onClick={() => void session.navigate({ view: "action", actionId: action.actionId })}>{action.title}</Button>
-                      ) : <strong>{action.title}</strong>}
-                      {action.description && <p>{action.description}</p>}
-                    </KanbanItem>
+                      <div className="flex items-start gap-1.5">
+                        {shownPlan.status === "confirmed" ? (
+                          <Button type="button" variant="link" className="h-auto min-w-0 flex-1 whitespace-normal p-0 text-left font-semibold" onClick={() => void session.navigate({ view: "action", actionId: action.actionId })}>{action.title}</Button>
+                        ) : <strong className="min-w-0 flex-1">{action.title}</strong>}
+                        {action.description && (
+                          <details className="group/description relative shrink-0 text-xs text-ctp-subtext1">
+                            <summary aria-label={`展开${action.title}的说明`} title="展开说明" className="mt-0.5 flex cursor-pointer list-none items-center hover:text-foreground [&::-webkit-details-marker]:hidden">
+                              <ChevronDown className="size-3.5 transition-transform group-open/description:rotate-180" />
+                            </summary>
+                            <p className="absolute right-0 top-5 z-20 w-64 whitespace-normal rounded-md border bg-popover p-3 leading-6 text-popover-foreground shadow-lg">{action.description}</p>
+                          </details>
+                        )}
+                      </div>
+                    </div>
                   ))}
-                </KanbanColumn>
+                  {columns[day].length === 0 && <span className="rounded-md border border-dashed px-2 py-4 text-center text-xs text-ctp-subtext1">暂无安排</span>}
+                  {index === 6 && reviewAction}
+                </div>
               ))}
-            </KanbanBoard>
-          </Kanban>
+              {reviewCard}
+          </div>
         )}
 
+        {!shownPlan && <div className="mt-3">{reviewCard}</div>}
+
         {shownPlan && (
-          <form className="mt-6 space-y-3 border-t pt-5 [&_label]:block [&_label]:space-y-2 [&_label]:text-sm [&_textarea]:w-full [&_textarea]:rounded-md [&_textarea]:border [&_textarea]:p-3" onSubmit={event => void handleSubmit(event)}>
+          <form className="mt-4 space-y-3 border-t pt-4 [&_label]:block [&_label]:space-y-2 [&_label]:text-sm [&_textarea]:w-full [&_textarea]:rounded-md [&_textarea]:border [&_textarea]:p-3" onSubmit={event => void handleSubmit(event)}>
             <label>
               <span>用自然语言调整本版周规划</span>
               <Textarea
@@ -175,6 +221,7 @@ export function WeeklyPlanView({
                 value={message}
                 disabled={isBusy}
                 onChange={event => setMessage(event.target.value)}
+                onKeyDown={handleInputKeyDown}
                 placeholder="例如：把英文介绍练习挪到周三；周六不要安排高强度训练。"
               />
             </label>
@@ -196,6 +243,7 @@ export function WeeklyPlanView({
           </form>
         )}
       </Card>
+      {reviewWeek && reviewOpen && <WeeklyReviewDialog weekStart={reviewWeek} session={session} snapshot={snapshot} resultOnly={reviewResultOnly} onContinue={() => setReviewResultOnly(false)} onClose={() => setReviewOpen(false)} />}
     </>
   );
 }
