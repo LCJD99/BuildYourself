@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Eval Trace Viewer</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div><strong>Eval Trace Viewer</strong><span>独立调试服务 · evals/runs</span></div>
+    <button id="refresh" class="secondary">刷新</button>
+  </header>
+  <main>
+    <div id="error" class="error" hidden></div>
+    <section id="overview" class="overview" hidden>
+      <div class="run-meta">
+        <code id="file-name"></code>
+        <span id="model"></span>
+        <span id="git"></span>
+      </div>
+      <div class="stats">
+        <div><span>硬通过率</span><strong id="pass-rate">—</strong><small id="passed"></small></div>
+        <div><span>失败 / 解析错误</span><strong id="failures">—</strong><small id="total"></small></div>
+        <div><span>基础设施错误</span><strong id="infra">—</strong><small>不计入硬通过率分母</small></div>
+        <div><span>延迟 p50 / p95</span><strong id="latency">—</strong><small id="latency-hint"></small></div>
+      </div>
+    </section>
+    <div class="layout">
+      <aside class="files-panel">
+        <h2>运行文件 <span id="file-count" class="count">0</span></h2>
+        <div id="files" class="file-list"><p class="empty">加载中…</p></div>
+      </aside>
+      <section class="list-panel">
+        <input id="search" type="search" placeholder="搜索用例、输入、回复或错误" aria-label="搜索 trace">
+        <div id="filters" class="filters">
+          <button data-filter="all" class="active">全部</button>
+          <button data-filter="passed">通过</button>
+          <button data-filter="failed">失败</button>
+          <button data-filter="parse_error">解析错误</button>
+          <button data-filter="infra">基础设施</button>
+        </div>
+        <p id="list-count" class="muted"></p>
+        <div id="trace-list" class="trace-list"></div>
+      </section>
+      <article id="detail" class="detail"><p class="empty">选择一个 trace 开始阅读。</p></article>
+    </div>
+  </main>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

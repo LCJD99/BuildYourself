@@ -9,3 +9,5 @@ build/
 dist/
 coverage/
 next-env.d.ts
+
+evals/runs/
