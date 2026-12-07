@@ -713,3 +713,41 @@ export function confirmWeeklyPlanByWeekStart(weekStart: string, revisionValue: u
   });
 }
 
+export function restoreWeeklyPlanDraftByWeekStart(weekStart: string, revisionValue: unknown) {
+  assertWeekStart(weekStart);
+  if (!Number.isInteger(revisionValue) || Number(revisionValue) < 1) throw new GoalDraftError('请提供要恢复的规划版本。', 400);
+  const targetRevision = Number(revisionValue);
+  const id = findPlanIdByWeekStart(weekStart);
+  return withDatabase(database => {
+    database.exec('BEGIN IMMEDIATE');
+    try {
+      const row = database.prepare('SELECT * FROM v2_weekly_plans WHERE id=?').get(id) as Record<string, unknown> | undefined;
+      if (!row || Number(row.current_revision) === 0) throw new GoalDraftError('找不到每周规划', 404);
+      const currentRevision = Number(row.current_revision);
+      const targetVersion = database.prepare('SELECT actions_json,goal_ids_json,reply FROM v2_weekly_plan_versions WHERE plan_id=? AND revision=?')
+        .get(id, targetRevision) as { actions_json: string; goal_ids_json: string; reply: string | null } | undefined;
+      if (!targetVersion) throw new GoalDraftError('找不到要恢复的规划版本', 404);
+
+      if (targetRevision !== currentRevision) {
+        const nextRevision = currentRevision + 1;
+        const now = new Date().toISOString();
+        const reply = targetVersion.reply || `已恢复至 v${targetRevision} 的规划内容。`;
+        database.prepare("UPDATE v2_weekly_plan_versions SET status='superseded' WHERE plan_id=? AND revision=? AND status='draft'")
+          .run(id, currentRevision);
+        database.prepare(`INSERT INTO v2_weekly_plan_versions (plan_id,revision,status,actions_json,goal_ids_json,reply,user_message,created_at,confirmed_at)
+          VALUES (?,?,'draft',?,?,?,?,?,NULL)`)
+          .run(id, nextRevision, targetVersion.actions_json, targetVersion.goal_ids_json, reply, `恢复至 v${targetRevision}`, now);
+        database.prepare('UPDATE v2_weekly_plans SET current_revision=?,updated_at=? WHERE id=?').run(nextRevision, now, id);
+      }
+
+      const enriched = getEnrichedWeeklyPlanFromDatabase(database, id);
+      const generation = readWeekGeneration(database, weekStart, id);
+      database.exec('COMMIT');
+      return { weekStart, ...enriched, generation };
+    } catch (error) {
+      database.exec('ROLLBACK');
+      throw error;
+    }
+  });
+}
+

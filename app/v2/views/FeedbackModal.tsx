@@ -115,8 +115,7 @@ export function FeedbackModal({
             }
             autoFocus
           />
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <small className="text-ctp-subtext1">提交携带唯一幂等标识，网络异常可直接重试不重复计分</small>
+          <div className="flex flex-wrap items-center justify-end gap-3">
             <Button type="submit" className="inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary hover:shadow-sm disabled:opacity-50" disabled={isBusy || !message.trim()}>
               {isBusy ? '评估保存中…' : snapshot.feedbackError ? '重试提交 →' : '提交反馈 →'}
             </Button>

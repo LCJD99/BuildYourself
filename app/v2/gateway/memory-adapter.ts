@@ -567,6 +567,28 @@ export class MemoryV2Adapter implements V2Gateway {
     };
   }
 
+  async restoreWeeklyPlanDraft(weekStart: string, revision: number): Promise<WeeklyPlanBundle> {
+    const versions = this.weeklyPlans.get(weekStart) ?? [];
+    const target = versions.find(item => item.revision === revision);
+    if (!target) throw new GatewayError('not_found', '找不到要恢复的周规划版本。', { status: 404 });
+
+    const latest = versions.at(-1)!;
+    if (latest.revision !== revision) {
+      for (const version of versions) {
+        if (version.status === 'draft') version.status = 'superseded';
+      }
+      const nextPlan: WeeklyPlan = {
+        ...structuredClone(target),
+        revision: latest.revision + 1,
+        status: 'draft',
+        reply: target.reply || `已恢复至 v${revision} 的规划内容。`,
+      };
+      this.weeklyPlans.set(weekStart, [...versions, nextPlan]);
+    }
+
+    return this.buildWeeklyPlanBundle(weekStart);
+  }
+
   async confirmWeeklyPlan(weekStart: string, revision: number): Promise<WeeklyPlanBundle> {
     const versions = this.weeklyPlans.get(weekStart) ?? [];
     const target = versions.find(item => item.revision === revision);

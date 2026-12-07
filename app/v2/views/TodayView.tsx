@@ -71,13 +71,10 @@ export function TodayView({
 
   return (
     <>
-      <div className="flex flex-col justify-between gap-6 md:flex-row md:items-end [&_p]:mt-3 [&_p]:max-w-3xl [&_p]:text-sm [&_p]:leading-6 [&_p]:text-ctp-subtext1">
+      <div className="flex flex-col justify-between gap-6 md:flex-row md:items-end">
         <div>
           <h1>今天的待办清单</h1>
           <span className="mt-1 block text-sm text-ctp-subtext1">{formatDateCn(snapshot.today)}</span>
-          <p>
-            仅展示已确认周规划的今日安排与当天有收益的计划外行动。完成后直接用自然语言反馈，由 Agent 评估完成度、置信度与属性贡献。
-          </p>
         </div>
         <Button
           type="button"
@@ -88,27 +85,27 @@ export function TodayView({
         </Button>
       </div>
 
-      <div className="grid auto-rows-fr grid-cols-2 gap-3 sm:grid-cols-[1fr_0.5fr_0.5fr_minmax(0,1.5fr)] [&>*]:h-full [&_[data-slot=stat]]:gap-x-2 [&_[data-slot=stat]]:p-2.5 [&_[data-slot=stat-value]]:text-xl">
-        <Stat>
-          <StatLabel>今日待办</StatLabel>
-          <StatValue>{completedCount}<small> / {actions.length}</small></StatValue>
+      <div className="grid auto-rows-fr grid-cols-2 gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,0.75fr)_minmax(0,0.85fr)_minmax(0,1.5fr)] [&>*]:h-full [&_[data-slot=stat]]:gap-x-2 [&_[data-slot=stat]]:p-2.5">
+        <Stat className="min-w-0">
+          <StatLabel className="min-w-0">今日待办</StatLabel>
+          <StatValue className="min-w-0 text-xl">{completedCount}<small> / {actions.length}</small></StatValue>
           <StatDescription>已完整反馈 / 今日总计</StatDescription>
         </Stat>
 
         <Button
           type="button"
-          variant="ghost" className="h-full w-full p-0 text-left"
+          variant="ghost" className="h-full w-full min-w-0 whitespace-normal p-0 text-left"
           onClick={() => void session.navigate({ view: 'goals' })}
         >
-          <Stat className="h-full w-full"><StatLabel>已启用长期目标</StatLabel><StatValue>{snapshot.goals.length}</StatValue></Stat>
+          <Stat className="h-full w-full min-w-0"><StatLabel className="min-w-0">已启用长期目标</StatLabel><StatValue className="min-w-0 text-xl">{snapshot.goals.length}</StatValue></Stat>
         </Button>
 
         <Button
           type="button"
-          variant="ghost" className="h-full w-full p-0 text-left"
+          variant="ghost" className="h-full w-full min-w-0 whitespace-normal p-0 text-left"
           onClick={() => void session.navigate({ view: 'weekly-plan', weekStart: snapshot.currentWeekStart })}
         >
-          <Stat className="h-full w-full"><StatLabel>本周规划状态</StatLabel><StatValue className="text-lg">{weekStatusText}</StatValue></Stat>
+          <Stat className="h-full w-full min-w-0"><StatLabel className="min-w-0">本周规划状态</StatLabel><StatValue className="min-w-0 text-base leading-snug">{weekStatusText}</StatValue></Stat>
         </Button>
 
         <div className="flex min-w-0 items-center gap-3 rounded-lg border border-ctp-mauve/20 bg-ctp-mauve/5 px-3 py-2.5">
@@ -129,7 +126,6 @@ export function TodayView({
             </h2>
           </div>
           <div className="flex flex-wrap items-center gap-3">
-            <span className="text-xs text-ctp-subtext1">按 actionId 聚合多目标 · 具体执行时刻由你决定</span>
             <Button variant="outline"
               type="button"
               className="rounded-md border px-3 py-2 text-sm hover:bg-accent"

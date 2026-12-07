@@ -411,6 +411,17 @@ export class HttpV2Adapter implements V2Gateway {
     };
   }
 
+  async restoreWeeklyPlanDraft(weekStart: string, revision: number): Promise<WeeklyPlanBundle> {
+    const raw = await this.request<RawWeeklyPlanBundle>(
+      `/weekly-plans/${encodeURIComponent(weekStart)}/draft/restore`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ revision }),
+      },
+    );
+    return normalizeWeeklyPlanBundle(raw);
+  }
+
   async confirmWeeklyPlan(weekStart: string, revision: number): Promise<WeeklyPlanBundle> {
     const raw = await this.request<RawWeeklyPlanBundle>(
       `/weekly-plans/${encodeURIComponent(weekStart)}/draft/confirm`,

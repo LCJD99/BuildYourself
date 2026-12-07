@@ -4,8 +4,6 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Status, StatusIndicator, StatusLabel } from '@/components/ui/status';
 import { Card } from '@/components/ui/card';
-
-import { CircularProgressCombined } from '@/components/ui/circular-progress';
 import { GripVertical } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { WorkspaceSession, WorkspaceSnapshot } from '../session/workspace-session';
@@ -98,7 +96,12 @@ export function GoalsView({
                   </span>
                   <Badge variant="secondary">{goal.attributes.length} 个属性</Badge>
                 </div>
-                <div className="flex items-center gap-3 [&_[role=progressbar]]:flex-1"><ProgressBar value={avgProgress} /><CircularProgressCombined value={Math.round(avgProgress)} size={40} aria-label="目标平均进度" /></div>
+                <div className="flex items-center gap-3 [&_[data-slot=progress]]:flex-1">
+                  <ProgressBar value={avgProgress} />
+                  <span className="shrink-0 text-sm font-medium tabular-nums text-ctp-subtext1">
+                    {Math.round(avgProgress)}%
+                  </span>
+                </div>
                 <div className="flex flex-wrap gap-2 text-xs text-ctp-subtext1 [&_span]:rounded-md [&_span]:bg-muted [&_span]:px-2 [&_span]:py-1">
                   {goal.attributes.map(attr => (
                     <span key={attr.id}>

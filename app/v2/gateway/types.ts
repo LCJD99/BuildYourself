@@ -301,6 +301,7 @@ export interface V2Gateway {
   // Weekly plans & calendar queries
   getWeeklyPlan(weekStart: string): Promise<WeeklyPlanBundle>;
   sendWeeklyPlanMessage(weekStart: string, message: string, revision: number): Promise<WeeklyPlanDraftMessageResult>;
+  restoreWeeklyPlanDraft(weekStart: string, revision: number): Promise<WeeklyPlanBundle>;
   confirmWeeklyPlan(weekStart: string, revision: number): Promise<WeeklyPlanBundle>;
   getCalendarMonth(month: string, timeZone?: string): Promise<CalendarMonth>;
   getCalendarDay(date: string, timeZone?: string): Promise<CalendarDay>;

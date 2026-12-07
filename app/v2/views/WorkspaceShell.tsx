@@ -1,7 +1,23 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { Plus, CircleCheck, CalendarDays, Target, CalendarRange, ArrowLeft, Menu, Sparkles, GripVertical } from 'lucide-react';
+import { useEffect, useState, type ComponentType } from 'react';
+import {
+  DndContext,
+  PointerSensor,
+  closestCenter,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+} from '@dnd-kit/core';
+import { restrictToVerticalAxis } from '@dnd-kit/modifiers';
+import {
+  SortableContext,
+  arrayMove,
+  useSortable,
+  verticalListSortingStrategy,
+} from '@dnd-kit/sortable';
+import { CSS } from '@dnd-kit/utilities';
+import { Plus, CircleCheck, CalendarDays, Target, CalendarRange, ArrowLeft, Menu, Sparkles, GripVertical, Sprout } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
@@ -46,13 +62,39 @@ export function WorkspaceShell({
     { label: '进度日历', icon: CalendarRange, active: route.view === 'calendar', run: () => session.navigate({ view: 'calendar', month: monthOfDate(snapshot.today), date: snapshot.today }) },
   ];
   const [navOrder, setNavOrder] = useState<string[]>(['今日待办', '每周规划', '长期目标', '进度日历']);
-  const [draggedNav, setDraggedNav] = useState<string | null>(null);
+  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }));
   useEffect(() => { try { const saved = JSON.parse(localStorage.getItem('buildyourself-nav-order') ?? 'null'); if (Array.isArray(saved) && saved.length === 4 && ['今日待办', '每周规划', '长期目标', '进度日历'].every(label => saved.includes(label))) setNavOrder(saved); } catch { /* use the default order */ } }, []);
   const orderedNav = [...nav].sort((a, b) => navOrder.indexOf(a.label) - navOrder.indexOf(b.label));
+  function handleNavDragEnd({ active, over }: DragEndEvent) {
+    if (!over || active.id === over.id) return;
+    setNavOrder(current => {
+      const oldIndex = current.indexOf(String(active.id));
+      const newIndex = current.indexOf(String(over.id));
+      if (oldIndex < 0 || newIndex < 0) return current;
+      const next = arrayMove(current, oldIndex, newIndex);
+      localStorage.setItem('buildyourself-nav-order', JSON.stringify(next));
+      return next;
+    });
+  }
   const sidebar = <div className="flex h-full min-h-0 flex-col gap-5 bg-ctp-mantle p-4">
-    <Button type="button" variant="ghost" className="h-auto w-full justify-start gap-3 px-2 py-2 text-left hover:bg-background" aria-label="打开工作空间助手" title="打开工作空间助手" onClick={() => { setNavOpen(false); setAssistantOpen(true); }}><span className="grid size-9 place-items-center rounded-lg border text-lg font-semibold">枝</span><span className="min-w-0"><strong className="block">BuildYourself</strong><span className="block text-xs font-normal text-ctp-subtext1">长期目标与行动管理</span></span><Sparkles className="ml-auto size-4 text-ctp-mauve" /></Button>
+    <Button type="button" variant="ghost" className="h-auto w-full justify-start gap-3 px-2 py-2 text-left hover:bg-background" aria-label="打开工作空间助手" title="打开工作空间助手" onClick={() => { setNavOpen(false); setAssistantOpen(true); }}><span className="grid size-9 place-items-center rounded-lg border border-ctp-mauve/25 bg-ctp-mauve/10 text-ctp-mauve"><Sprout className="size-5" aria-hidden="true" /></span><span className="min-w-0"><strong className="block">BuildYourself</strong><span className="block text-xs font-normal text-ctp-subtext1">长期目标与行动管理</span></span><Sparkles className="ml-auto size-4 text-ctp-mauve" /></Button>
     <Button className="transition-transform duration-200 motion-safe:hover:scale-[1.05]" onClick={() => { setNavOpen(false); session.startNewGoalDraft(); }}><Plus /> 新建长期目标</Button>
-    <nav aria-label="主导航" className="space-y-1">{orderedNav.map(item => <div key={item.label} draggable onDragStart={event => { event.dataTransfer.effectAllowed = 'move'; setDraggedNav(item.label); }} onDragEnd={() => setDraggedNav(null)} onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); if (!draggedNav || draggedNav === item.label) return; setNavOrder(current => { const next = current.filter(label => label !== draggedNav); next.splice(next.indexOf(item.label), 0, draggedNav); localStorage.setItem('buildyourself-nav-order', JSON.stringify(next)); return next; }); setDraggedNav(null); }} className="cursor-grab active:cursor-grabbing"><Button variant="ghost" aria-current={item.active ? 'page' : undefined} className={`w-full justify-start transition-colors duration-200 ${item.active ? 'border-l-2 border-l-ctp-mauve bg-ctp-crust text-foreground ring-1 ring-inset ring-ctp-surface0 hover:bg-ctp-crust hover:text-foreground' : 'hover:bg-background hover:text-ctp-mauve'}`} onClick={() => { setNavOpen(false); void item.run(); }}><GripVertical aria-hidden="true" className="size-3 opacity-50" /><item.icon />{item.label}{item.count !== undefined && <Badge variant="outline" className="ml-auto">{item.count}</Badge>}</Button></div>)}</nav>
+    <DndContext sensors={sensors} collisionDetection={closestCenter} modifiers={[restrictToVerticalAxis]} onDragEnd={handleNavDragEnd}>
+      <SortableContext items={orderedNav.map(item => item.label)} strategy={verticalListSortingStrategy}>
+        <nav aria-label="主导航" className="space-y-1">
+          {orderedNav.map(item => (
+            <SortableNavItem
+              key={item.label}
+              item={item}
+              onSelect={() => {
+                setNavOpen(false);
+                void item.run();
+              }}
+            />
+          ))}
+        </nav>
+      </SortableContext>
+    </DndContext>
     <Separator />
     <div className="flex items-center justify-between px-2 text-xs text-ctp-subtext1"><span>我的长期目标</span><span>{snapshot.goals.length}</span></div>
     <Scroller className="min-h-0 flex-1">{snapshot.goals.map(goal => <Button key={goal.id} variant="ghost" className={`h-auto w-full justify-start py-2 text-left ${(route.view === 'goal' || route.view === 'attribute') && route.goalId === goal.id ? 'border-l-2 border-l-ctp-mauve bg-ctp-crust text-foreground ring-1 ring-inset ring-ctp-surface0' : ''}`} onClick={() => { setNavOpen(false); void session.navigate({ view: 'goal', goalId: goal.id }); }}><Target /><span className="min-w-0"><strong className="block truncate">{goal.title}</strong><small className="text-ctp-subtext1">{goal.attributes.length} 个属性</small></span></Button>)}</Scroller>
@@ -115,5 +157,48 @@ export function WorkspaceShell({
         <MiscModal feedbackId={overlay.feedbackId} session={session} snapshot={snapshot} />
       )}
     </main>
+  );
+}
+
+interface NavItemConfig {
+  label: string;
+  icon: ComponentType<{ className?: string }>;
+  active: boolean;
+  count?: number;
+}
+
+function SortableNavItem({
+  item,
+  onSelect,
+}: {
+  item: NavItemConfig;
+  onSelect: () => void;
+}) {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: item.label });
+  const style = {
+    transform: CSS.Transform.toString(transform),
+    transition,
+  };
+
+  return (
+    <div
+      ref={setNodeRef}
+      style={style}
+      {...attributes}
+      {...listeners}
+      className={isDragging ? 'relative z-10 cursor-grabbing rounded-lg bg-background shadow-md ring-1 ring-ctp-mauve/40' : 'cursor-grab'}
+    >
+      <Button
+        variant="ghost"
+        aria-current={item.active ? 'page' : undefined}
+        className={`w-full justify-start transition-colors duration-200 ${item.active ? 'border-l-2 border-l-ctp-mauve bg-ctp-crust text-foreground ring-1 ring-inset ring-ctp-surface0 hover:bg-ctp-crust hover:text-foreground' : 'hover:bg-background hover:text-ctp-mauve'}`}
+        onClick={onSelect}
+      >
+        <GripVertical aria-hidden="true" className="size-3 opacity-50" />
+        <item.icon />
+        {item.label}
+        {item.count !== undefined && <Badge variant="outline" className="ml-auto">{item.count}</Badge>}
+      </Button>
+    </div>
   );
 }

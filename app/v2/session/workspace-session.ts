@@ -312,7 +312,10 @@ export class WorkspaceSession {
         await this.loadActionDetail(route.actionId);
         break;
       case 'weekly-plan':
-        await this.loadWeeklyPlan(route.weekStart);
+        await Promise.allSettled([
+          this.loadWeeklyPlan(route.weekStart),
+          this.loadWeeklyReview(route.weekStart),
+        ]);
         break;
       case 'calendar':
         await Promise.allSettled([
@@ -654,16 +657,21 @@ export class WorkspaceSession {
   }
 
   /** Adjust a weekly plan draft in natural language, recovering automatically on 409 conflicts. */
-  async sendWeeklyPlanMessage(weekStart: string, message: string): Promise<void> {
+  async sendWeeklyPlanMessage(weekStart: string, message: string, baseRevision?: number): Promise<void> {
     const trimmed = message.trim();
     const bundle = this.snapshot.weeklyPlans[weekStart];
-    const targetRevision = bundle?.plan?.revision;
-    if (!trimmed || targetRevision === undefined) return;
+    const currentRevision = bundle?.plan?.revision;
+    if (!trimmed || currentRevision === undefined) return;
 
     this.updateBusy({ weeklyPlan: true });
     this.update({ weeklyPlanError: null });
 
     try {
+      let targetRevision = currentRevision;
+      if (baseRevision !== undefined && baseRevision !== currentRevision) {
+        const restored = await this.gateway.restoreWeeklyPlanDraft(weekStart, baseRevision);
+        targetRevision = restored.draft?.revision ?? restored.plan?.revision ?? currentRevision;
+      }
       const result = await this.gateway.sendWeeklyPlanMessage(weekStart, trimmed, targetRevision);
       await this.loadWeeklyPlan(weekStart);
       this.update({
@@ -687,15 +695,20 @@ export class WorkspaceSession {
   }
 
   /** Confirm a weekly plan draft and synchronize calendar & today views. */
-  async confirmWeeklyPlan(weekStart: string): Promise<void> {
+  async confirmWeeklyPlan(weekStart: string, baseRevision?: number): Promise<void> {
     const bundle = this.snapshot.weeklyPlans[weekStart];
-    const revision = bundle?.draft?.revision;
-    if (revision === undefined) return;
+    const currentRevision = bundle?.draft?.revision;
+    if (currentRevision === undefined) return;
 
     this.updateBusy({ weeklyPlan: true });
     this.update({ weeklyPlanError: null });
 
     try {
+      let revision = currentRevision;
+      if (baseRevision !== undefined && baseRevision !== currentRevision) {
+        const restored = await this.gateway.restoreWeeklyPlanDraft(weekStart, baseRevision);
+        revision = restored.draft?.revision ?? currentRevision;
+      }
       const updated = await this.gateway.confirmWeeklyPlan(weekStart, revision);
       this.update({
         weeklyPlans: { ...this.snapshot.weeklyPlans, [weekStart]: updated },
