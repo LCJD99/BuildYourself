@@ -179,15 +179,16 @@ function ensureVisibleSelection() {
   const visibleKeys = JSON.parse(element('trace-list').dataset.rows || '[]');
   const selected = element('detail').dataset.selected;
   if (visibleKeys.includes(selected)) return;
+  delete element('detail').dataset.selected;
   const nextRow = visibleKeys.length
     ? state.trace?.rows.find((item) => rowKey(item) === visibleKeys[0])
     : null;
   if (nextRow) {
     renderDetail(nextRow);
+    renderList();
   } else {
     element('detail').innerHTML = '<p class="empty">没有符合条件的 trace 可阅读。</p>';
   }
-  delete element('detail').dataset.selected;
 }
 
 async function selectFile(fileName) {

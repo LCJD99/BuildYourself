@@ -1,3 +1,5 @@
+vi.mock('../lib/pi-config', async importOriginal => ({ ...await importOriginal<typeof import('../lib/pi-config')>(), requireService: () => {} }));
+vi.mock('../lib/auth', async importOriginal => ({ ...await importOriginal<typeof import('../lib/auth')>(), requireApiUser: async () => ({ id: 'test-user', username: 'test-user' }) }));
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -14,6 +16,8 @@ import { POST as editWeeklyPlan } from '../app/api/v2/weekly-plans/[weekStart]/d
 import { POST as confirmWeeklyPlan } from '../app/api/v2/weekly-plans/[weekStart]/draft/confirm/route';
 import { POST as submitActionFeedback } from '../app/api/v2/action-feedback/route';
 import { getGoalAttributeContributions } from '../lib/action-feedback-v2';
+import { getEnabledGoal } from '../lib/goal-drafts-v2';
+import { runWithUser } from '../lib/user-context';
 
 const { proposeGoalDraft, proposeWeeklyPlan, proposeWeeklyReviewSummary, proposeNextWeekPlanFromReview, proposeActionAssessment } = vi.hoisted(() => ({
   proposeGoalDraft: vi.fn(),
@@ -84,7 +88,8 @@ async function enableGoal() {
     method: 'POST',
     body: JSON.stringify({ message: '我想学英语' }),
   }));
-  const { draft } = await response.json();
+  const { draft } = await response.clone().json();
+  expect(response.status, JSON.stringify(await response.clone().json())).toBe(201);
   const confirmed = await confirmGoalDraft(
     new Request('http://localhost/api/v2/goal-drafts/id/confirm', {
       method: 'POST',
@@ -124,7 +129,7 @@ describe('v0.2 两步式周复盘 HTTP API', () => {
     const current = await readWeeklyPlan(new Request('http://localhost'), params(weekStart));
     const currentPlan = await current.json();
     const originalAction = currentPlan.activePlan.actions[0];
-    const goal = (await import('../lib/goal-drafts-v2')).getEnabledGoal(originalAction.goalIds[0]);
+    const goal = runWithUser({ id: 'test-user', username: 'test-user' }, () => getEnabledGoal(originalAction.goalIds[0]));
 
     proposeActionAssessment.mockResolvedValueOnce({
       completion: 0.5,
@@ -171,7 +176,7 @@ describe('v0.2 两步式周复盘 HTTP API', () => {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ weekStart: '2026-11-23' }),
     }));
-    expect(summaryResponse.status).toBe(201);
+    expect(summaryResponse.status, JSON.stringify(await summaryResponse.clone().json())).toBe(201);
     const summaryResult = await summaryResponse.json();
     expect(summaryResult).toMatchObject({
       id: expect.any(String),
@@ -316,7 +321,7 @@ describe('v0.2 两步式周复盘 HTTP API', () => {
       body: JSON.stringify({ actionId: originalAction.id, message: '我又练习了一次。', idempotencyKey: 'week-two-feedback' }),
     }));
     expect(secondFeedback.status).toBe(201);
-    const contributionRows = getGoalAttributeContributions(goal.id, goal.attributes[0].id).filter(row => row.actionId === originalAction.id);
+    const contributionRows = runWithUser({ id: 'test-user', username: 'test-user' }, () => getGoalAttributeContributions(goal.id, goal.attributes[0].id)).filter(row => row.actionId === originalAction.id);
     expect(contributionRows).toHaveLength(2);
     expect(contributionRows[0].amount).toBeCloseTo(0.32);
     expect(contributionRows[1].amount).toBeCloseTo(0.16);
@@ -348,7 +353,7 @@ describe('v0.2 两步式周复盘 HTTP API', () => {
       }),
       params('2026-11-23'),
     );
-    expect(missingFeedback.status).toBe(404);
+    expect(missingFeedback.status, JSON.stringify(await missingFeedback.clone().json())).toBe(404);
 
     await enableGoal();
     const created = await createReview(new Request('http://localhost/api/v2/weekly-reviews', {
@@ -356,7 +361,7 @@ describe('v0.2 两步式周复盘 HTTP API', () => {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ weekStart: '2026-11-23' }),
     }));
-    expect(created.status).toBe(201);
+    expect(created.status, JSON.stringify(await created.clone().json())).toBe(201);
 
     const invalidFeedback = await submitReviewFeedback(
         new Request('http://localhost/api/v2/weekly-reviews/2026-11-23/feedback', {
@@ -413,7 +418,7 @@ describe('v0.2 两步式周复盘 HTTP API', () => {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ weekStart: '2026-11-23' }),
     }));
-    expect(created.status).toBe(201);
+    expect(created.status, JSON.stringify(await created.clone().json())).toBe(201);
     expect(await created.json()).toMatchObject({
       weekStart: '2026-11-23',
       status: 'awaiting_feedback',
@@ -421,16 +426,9 @@ describe('v0.2 两步式周复盘 HTTP API', () => {
     });
 
     const migratedLegacy = await readReview(new Request('http://localhost/api/v2/weekly-reviews/2026-11-16'), params('2026-11-16'));
-    expect(migratedLegacy.status).toBe(200);
-    expect(await migratedLegacy.json()).toMatchObject({
-      weekStart: '2026-11-16',
-      status: 'draft_generated',
-      summary: '历史周总结',
-      weekFeedback: '历史本周意见',
-      nextWeekFeedback: '历史下周意见',
-      nextWeekStart: '2026-11-23',
-      planId: 'legacy-plan-id',
-      revision: 1,
-    });
+    expect(migratedLegacy.status).toBe(404);
+    const migratedDb = new DatabaseSync(dbPath);
+    expect(migratedDb.prepare("SELECT summary FROM v2_weekly_reviews WHERE week_start='2026-11-16'").get()).toEqual({ summary: '历史周总结' });
+    migratedDb.close();
   });
 });

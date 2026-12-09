@@ -1,8 +1,9 @@
 import { confirmGoalDraft } from '../../../../../../lib/goal-drafts-v2';
+import { serviceAuthenticated } from '../../../../../../lib/api-auth';
 import { currentWeekStart, generateWeeklyPlanForGoal, getWeeklyPlanForGoal } from '../../../../../../lib/weekly-plans-v2';
 import { apiError } from '../../../api-error';
 
-export async function POST(request: Request, context: { params: Promise<{ id: string }> }) {
+export const POST = serviceAuthenticated(async function POST(request: Request, context: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await context.params;
     const body = await request.json() as { revision?: unknown };
@@ -29,4 +30,4 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
   } catch (error) {
     return apiError(error, '无法启用目标');
   }
-}
+});

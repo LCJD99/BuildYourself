@@ -70,3 +70,11 @@ npm run build
 ```
 
 应用面向可信的本机环境运行，尚未提供远程访问认证。
+
+## 支付宝收款（开发中）
+
+此接入用于一次性收款，不提供账号、授权或权限控制。收款页面为 `/payments`。价格由服务端 `ALIPAY_PRICE` 配置，单位为元，例如测试环境可配置 `0.01`；生产金额应由商家自行确定。订单保存在 `BUILDYOURSELF_DB` 指定的 SQLite 数据库中。
+
+本地沙箱运行需要设置 `ALIPAY_MODE=sandbox`、`ALIPAY_SANDBOX_CONFIG`（项目根目录 `.alipay-sandbox.json` 的绝对路径）、`ALIPAY_PRICE` 和 `ALIPAY_BASE_URL`（实际访问来源，例如 `http://127.0.0.1:3000`）。`ALIPAY_NOTIFY_URL` 可选；使用通知时还须配置 `ALIPAY_SELLER_ID`（沙箱商家 ID），通知地址必须是支付宝服务器可访问的完整地址，路径为 `/api/payments/notify`。没有通知地址时，运行中的 Node 服务会定期查询未决订单；服务停止期间不会执行查询，重启后会恢复。订单查询入口依赖当前浏览器保存的随机凭据，清除浏览器数据后不能从页面恢复查询。
+
+生产使用需要商家自行在服务器安全地配置 `ALIPAY_MODE=production`、`ALIPAY_APP_ID`、`ALIPAY_PRIVATE_KEY`、`ALIPAY_PUBLIC_KEY`、`ALIPAY_SELLER_ID`、`ALIPAY_PRICE` 和真实的 HTTPS `ALIPAY_BASE_URL`。不要把生产密钥发给 Agent 或提交到版本库。当前应用面向本机可信环境，**没有远程访问认证，不应直接暴露整个服务到公网**；生产部署和所选通知／后台查询链路须单独验证。服务端退款方法仅供可信商家调用，当前没有管理界面或公开退款接口。

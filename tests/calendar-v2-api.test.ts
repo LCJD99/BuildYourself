@@ -1,3 +1,5 @@
+vi.mock('../lib/pi-config', async importOriginal => ({ ...await importOriginal<typeof import('../lib/pi-config')>(), requireService: () => {} }));
+vi.mock('../lib/auth', async importOriginal => ({ ...await importOriginal<typeof import('../lib/auth')>(), requireApiUser: async () => ({ id: 'test-user', username: 'test-user' }) }));
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -139,7 +141,7 @@ describe('v0.2 月历与每日安排 HTTP API', () => {
     expect((await confirmPlan(plan.weekStart, plan.revision)).status).toBe(200);
 
     const day = await getCalendarDay(new Request('http://localhost/api/v2/calendar/days/2026-04-30?timeZone=Asia%2FShanghai'), params({ date: '2026-04-30' }));
-    expect(day.status).toBe(200);
+    expect(day.status, JSON.stringify(await day.clone().json())).toBe(200);
     const { actions } = await day.json();
     expect(actions).toHaveLength(1);
     expect(actions[0].actionId).toBeTruthy();

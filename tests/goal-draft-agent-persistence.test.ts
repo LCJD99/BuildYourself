@@ -1,3 +1,4 @@
+vi.mock('../lib/auth', async importOriginal => ({ ...await importOriginal<typeof import('../lib/auth')>(), requireApiUser: async () => ({ id: 'test-user', username: 'test-user' }) }));
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -6,6 +7,7 @@ import { join } from 'node:path';
 
 const { execFile, outputs } = vi.hoisted(() => ({ execFile: vi.fn(), outputs: [] as string[] }));
 vi.mock('node:child_process', () => ({ execFile }));
+vi.mock('../lib/pi-config', async importOriginal => ({ ...await importOriginal<typeof import('../lib/pi-config')>(), requireService: () => {}, requirePiConfig: () => ({ baseUrl: 'https://model.example/v1', model: 'test-model', apiKey: 'test-key' }) }));
 
 import { POST as createDraft } from '../app/api/v2/goal-drafts/route';
 import { GET as getDraft } from '../app/api/v2/goal-drafts/[id]/route';

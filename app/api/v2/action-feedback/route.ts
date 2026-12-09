@@ -1,9 +1,10 @@
 import { apiError } from '../api-error';
+import { serviceAuthenticated } from '../../../../lib/api-auth';
 import { submitActionFeedback } from '../../../../lib/action-feedback-v2';
 
 export const dynamic = 'force-dynamic';
 
-export async function POST(request: Request) {
+export const POST = serviceAuthenticated(async function POST(request: Request) {
   try {
     const body = await request.json();
     const result = await submitActionFeedback({
@@ -16,4 +17,4 @@ export async function POST(request: Request) {
   } catch (error) {
     return apiError(error, '无法保存行动反馈');
   }
-}
+});

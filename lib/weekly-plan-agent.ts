@@ -1,5 +1,6 @@
-import { execFile } from 'node:child_process';
 import { GoalDraftError, type GoalV2 } from './goal-drafts-v2';
+import { requirePiConfig } from './pi-config';
+import { runPi } from './pi-runner';
 
 export type WeeklyPlanAction = {
   id: string;
@@ -26,29 +27,7 @@ const systemPrompt = `你是务实的每周行动规划助手，负责把已启�
 只返回一个 JSON 对象，不要 Markdown：{"reply":"中文说明","actions":[{"operation":"add 或 update","id":"仅 update 时填写现有行动的准确 ID","title":"具体行动名称","description":"行动内容与完成标准","date":"YYYY-MM-DD","goalIds":["目标 ID"],"attributeIds":["属性 ID"]}]}。每项行动必须关联输入中的至少一个已启用目标及至少一个属于所关联目标的属性，日期必须属于输入 days，不安排具体时刻。每项必须明确 operation：update 逐字复制 currentPlan 中准确的行动 ID，add 省略 id；不得从标题推断行动身份。`
 
 function invokePi(prompt: string): Promise<string> {
-  const command = process.env.BUILDYOURSELF_PI_BIN || 'pi';
-  const model = process.env.BUILDYOURSELF_AGENT_MODEL;
-  const args = [
-    '--print', '--mode', 'text', '--no-session', '--no-tools', '--no-extensions', '--no-mcp', '--no-skills',
-    '--no-context-files', '--no-prompt-templates',
-  ];
-  if (model) args.push('--model', model);
-  args.push('--thinking', 'minimal', '--system-prompt', systemPrompt, '--', prompt);
-
-  return new Promise((resolve, reject) => {
-    const child = execFile(command, args, { encoding: 'utf8', timeout: 60_000, maxBuffer: 1024 * 1024 }, (error, stdout) => {
-      if (error) {
-        const childError = error as NodeJS.ErrnoException & { killed?: boolean };
-        if (childError.code === 'ENOENT') reject(new GoalDraftError(`找不到 PI 命令「${command}」，请设置 BUILDYOURSELF_PI_BIN。`, 503));
-        else if (childError.killed || childError.code === 'ETIMEDOUT') reject(new GoalDraftError('PI Agent 响应超时，请检查模型服务后重试。', 504));
-        else reject(new GoalDraftError('PI Agent 调用失败，请检查模型认证和服务状态。', 502));
-        return;
-      }
-      resolve(stdout);
-    });
-    // PI --print waits for EOF before it evaluates a positional prompt.
-    child.stdin?.end();
-  });
+  return runPi(requirePiConfig(), prompt, systemPrompt);
 }
 
 function parseResult(stdout: string, existingActionIds: Set<string>): WeeklyPlanAgentResult {

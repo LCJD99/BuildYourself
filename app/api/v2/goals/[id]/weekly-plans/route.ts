@@ -1,9 +1,10 @@
 import { apiError } from '../../../api-error';
+import { serviceAuthenticated } from '../../../../../../lib/api-auth';
 import { generateWeeklyPlanForGoal, getWeeklyPlanForGoal } from '../../../../../../lib/weekly-plans-v2';
 
 export const dynamic = 'force-dynamic';
 
-export async function GET(request: Request, context: { params: Promise<{ id: string }> }) {
+export const GET = serviceAuthenticated(async function GET(request: Request, context: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await context.params;
     const weekStart = new URL(request.url).searchParams.get('weekStart') ?? undefined;
@@ -11,9 +12,9 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
   } catch (error) {
     return apiError(error, '无法读取每周规划生成状态');
   }
-}
+});
 
-export async function POST(request: Request, context: { params: Promise<{ id: string }> }) {
+export const POST = serviceAuthenticated(async function POST(request: Request, context: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await context.params;
     const body = await request.json() as { weekStart?: unknown };
@@ -22,4 +23,4 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
   } catch (error) {
     return apiError(error, '无法重新生成每周规划');
   }
-}
+});

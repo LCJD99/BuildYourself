@@ -1,3 +1,5 @@
+vi.mock('../lib/pi-config', async importOriginal => ({ ...await importOriginal<typeof import('../lib/pi-config')>(), requireService: () => {} }));
+vi.mock('../lib/auth', async importOriginal => ({ ...await importOriginal<typeof import('../lib/auth')>(), requireApiUser: async () => ({ id: 'test-user', username: 'test-user' }) }));
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -117,7 +119,7 @@ async function confirmPlan(plan: { weekStart: string; revision: number }) {
 
 describe('v0.2 全链路联调场景验收（HTTP，Agent 受控）', () => {
   it('联调场景 1：空白状态输入「我想学英语」，多轮澄清后确认目标、读取属性与首周草稿、调日期确认并按月和日查看', async () => {
-    expect((await (await listGoals()).json()).goals).toEqual([]);
+    expect((await (await listGoals(new Request('http://localhost'))).json()).goals).toEqual([]);
     expect((await (await getCalendarMonth(new Request('http://localhost/api/v2/calendar/months/2026-11'), params({ month: '2026-11' }))).json()).dates).toEqual([]);
 
     proposeGoalDraft
@@ -167,7 +169,7 @@ describe('v0.2 全链路联调场景验收（HTTP，Agent 受控）', () => {
     const firstDraft = (await created.json()).draft;
     expect(firstDraft).toMatchObject({ revision: 1, constraints: { status: 'needs_clarification' } });
     expect(firstDraft.clarifyingQuestions).toHaveLength(1);
-    expect((await (await listGoals()).json()).goals).toEqual([]);
+    expect((await (await listGoals(new Request('http://localhost'))).json()).goals).toEqual([]);
 
     const turn1 = await sendGoalDraftMessage(
       new Request(`http://localhost/api/v2/goal-drafts/${firstDraft.id}/messages`, {
@@ -481,7 +483,7 @@ describe('v0.2 全链路联调场景验收（HTTP，Agent 受控）', () => {
     expect(continued.status).toBe(201);
 
     // Discard all client-side state and re-read everything from fresh HTTP queries only.
-    const freshGoals = (await (await listGoals()).json()).goals as Array<{ id: string }>;
+    const freshGoals = (await (await listGoals(new Request('http://localhost'))).json()).goals as Array<{ id: string }>;
     expect(freshGoals).toHaveLength(2);
     const freshOldPlan = await (await getWeeklyPlan(new Request('http://localhost'), params({ weekStart: '2026-11-23' }))).json();
     expect(freshOldPlan.activePlan).toMatchObject({

@@ -1,5 +1,6 @@
-import { execFile } from 'node:child_process';
 import { GoalDraftError } from './goal-drafts-v2';
+import { requirePiConfig } from './pi-config';
+import { runPi } from './pi-runner';
 import type { GoalV2 } from './goal-drafts-v2';
 import type { WeeklyPlanAction, WeeklyPlanAgentResult } from './weekly-plan-agent';
 
@@ -21,20 +22,7 @@ const nextWeekSystemPrompt = `你负责根据本周复盘总结、用户对本�
 const combinedSystemPrompt = `你负责总结本周工作，并根据用户分别对本周和下周的意见提出下周行动规划草稿。输入字段 weekFeedback 与 nextWeekFeedback 值为“无”表示没有额外意见；weekActions 是本周计划内行动及评估，unplannedItems 是本周计划外行动与杂项及其原始反馈，currentActions 是已有的下周草稿行动和待延续行动。总结应结合本周实际发生的计划内行动、计划外行动和杂项，区分计划外行动与无属性收益的杂项，不臆造结果。只返回一个 JSON 对象：{"summary":"本周工作总结","reply":"简短中文反馈","actions":[{"operation":"add 或 update","id":"update 时填写已存在行动 ID","title":"行动名称","description":"说明","date":"YYYY-MM-DD","goalIds":["目标 ID"],"attributeIds":["属性 ID"]}]}。必须把所有未完成的行动作为 update 保留原 ID，并安排在下一周；不得把它们改成不同 ID 的新行动。完成度为 null 或小于 1 的行动都视为未完成。保留已有下周行动，除非用户明确要求删除（系统不支持删除，请说明）。每项行动关联有效目标和该目标属性，安排日期限下一周。update 必须使用输入中 currentActions 的准确 id；add 必须完全省略 id 字段，不得填写临时 ID、行动名称或任何字符串。只输出 JSON，不用 Markdown。`;
 
 function invoke(prompt: string, systemPrompt: string): Promise<string> {
-  const command = process.env.BUILDYOURSELF_PI_BIN || 'pi';
-  const args = ['--print', '--mode', 'text', '--no-session', '--no-tools', '--no-extensions', '--no-mcp', '--no-skills', '--no-context-files', '--no-prompt-templates'];
-  if (process.env.BUILDYOURSELF_AGENT_MODEL) args.push('--model', process.env.BUILDYOURSELF_AGENT_MODEL);
-  args.push('--thinking', 'minimal', '--system-prompt', systemPrompt, '--', prompt);
-  return new Promise((resolve, reject) => {
-    const child = execFile(command, args, { encoding: 'utf8', timeout: 60_000, maxBuffer: 1024 * 1024 }, (error, stdout) => {
-      if (!error) return resolve(stdout);
-      const childError = error as NodeJS.ErrnoException & { killed?: boolean };
-      if (childError.code === 'ENOENT') reject(new GoalDraftError(`找不到 PI 命令「${command}」。`, 503));
-      else if (childError.killed || childError.code === 'ETIMEDOUT') reject(new GoalDraftError('PI Agent 响应超时。', 504));
-      else reject(new GoalDraftError('PI Agent 调用失败。', 502));
-    });
-    child.stdin?.end();
-  });
+  return runPi(requirePiConfig(), prompt, systemPrompt);
 }
 
 function parseAgentJson(rawText: string): Record<string, unknown> {

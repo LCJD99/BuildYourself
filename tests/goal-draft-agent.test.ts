@@ -1,3 +1,4 @@
+vi.mock('../lib/pi-config', async importOriginal => ({ ...await importOriginal<typeof import('../lib/pi-config')>(), requirePiConfig: () => ({ baseUrl: 'https://model.example/v1', model: 'test-model', apiKey: 'test-key' }) }));
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { execFile, stdinEnd } = vi.hoisted(() => ({ execFile: vi.fn(), stdinEnd: vi.fn() }));
@@ -53,7 +54,7 @@ describe('v0.2 目标澄清 PI 适配器', () => {
     expect(args).toContain('--no-skills');
     expect(args).toContain('--no-context-files');
     expect(args).toContain('--no-prompt-templates');
-    expect(args).toContain('magpie/auto/auto');
+    expect(args[args.indexOf('--model') + 1]).toBe('test-model');
     expect(options).toMatchObject({ encoding: 'utf8', timeout: 60_000 });
     expect(JSON.parse(String(args.at(-1)))).toMatchObject({
       task: 'clarify_goal', latestMessage: '我想学英语',

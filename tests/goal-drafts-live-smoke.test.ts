@@ -1,3 +1,4 @@
+(await import("vitest")).vi.mock('../lib/pi-config', () => ({ requirePiConfig: () => ({ baseUrl: 'https://model.example/v1', model: 'test-model', apiKey: 'test-key' }) }));
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';

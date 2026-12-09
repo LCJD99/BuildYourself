@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import { openDatabase } from './store';
+import { currentUserId } from './user-context';
 
 type DraftConstraints = { status: 'confirmed' | 'needs_clarification'; items: string[] };
 type DraftAttribute = { id?: string; name: string; description: string };
@@ -56,6 +57,7 @@ function ensureSchema(database: DatabaseSync) {
   database.exec(`
     CREATE TABLE IF NOT EXISTS v2_goal_drafts (
       id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
       revision INTEGER NOT NULL,
       source_intent TEXT NOT NULL,
       title TEXT NOT NULL,
@@ -71,20 +73,23 @@ function ensureSchema(database: DatabaseSync) {
     );
     CREATE TABLE IF NOT EXISTS v2_goals (
       id TEXT PRIMARY KEY,
-      source_draft_id TEXT NOT NULL UNIQUE REFERENCES v2_goal_drafts(id),
+      user_id TEXT NOT NULL,
+      source_draft_id TEXT NOT NULL REFERENCES v2_goal_drafts(id),
       source_intent TEXT NOT NULL,
       title TEXT NOT NULL,
       description TEXT NOT NULL,
       constraints_json TEXT NOT NULL,
-      created_at TEXT NOT NULL
+      created_at TEXT NOT NULL,
+      UNIQUE(user_id, source_draft_id)
     );
     CREATE TABLE IF NOT EXISTS v2_goal_attributes (
       id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
       goal_id TEXT NOT NULL REFERENCES v2_goals(id) ON DELETE CASCADE,
       name TEXT NOT NULL,
       description TEXT NOT NULL,
       progress REAL NOT NULL DEFAULT 0,
-      UNIQUE(goal_id, name)
+      UNIQUE(user_id, goal_id, name)
     );
   `);
 }
@@ -174,7 +179,7 @@ function mapDraft(row: Record<string, unknown>): GoalDraftV2 {
 }
 
 function findDraft(database: DatabaseSync, id: string): GoalDraftV2 {
-  const row = database.prepare('SELECT * FROM v2_goal_drafts WHERE id=?').get(id) as Record<string, unknown> | undefined;
+  const row = database.prepare('SELECT * FROM v2_goal_drafts WHERE id=? AND user_id=?').get(id, currentUserId()) as Record<string, unknown> | undefined;
   if (!row) throw new GoalDraftError('找不到目标草稿', 404);
   return mapDraft(row);
 }
@@ -189,6 +194,7 @@ function saveDraft(database: DatabaseSync, draft: GoalDraftV2) {
 }
 
 export function createGoalDraft(messageValue: unknown, agentDraftValue: unknown, replyValue: unknown) {
+  const userId = currentUserId();
   const message = nonEmptyText(messageValue, '自然语言输入', true)!;
   const reply = nonEmptyText(replyValue, 'Agent 回复', true)!;
   const proposal = validateGoalDraftProposal(agentDraftValue);
@@ -213,10 +219,10 @@ export function createGoalDraft(messageValue: unknown, agentDraftValue: unknown,
   };
   withDatabase(database => {
     database.prepare(`INSERT INTO v2_goal_drafts
-      (id,revision,source_intent,title,description,constraints_json,attributes_json,
+      (id,user_id,revision,source_intent,title,description,constraints_json,attributes_json,
        clarifying_questions_json,transcript_json,state,confirmed_goal_id,confirmed_revision,updated_at)
-      VALUES (?,?,?,?,?,?,?,?,?,'draft',NULL,NULL,?)`)
-      .run(draft.id, draft.revision, draft.sourceIntent, draft.title, draft.description,
+      VALUES (?,?,?,?,?,?,?,?,?,?,'draft',NULL,NULL,?)`)
+      .run(draft.id, userId, draft.revision, draft.sourceIntent, draft.title, draft.description,
         JSON.stringify(draft.constraints), JSON.stringify(draft.attributes),
         JSON.stringify(draft.clarifyingQuestions), JSON.stringify(draft.transcript), draft.updatedAt);
   });
@@ -281,9 +287,9 @@ export function updateGoalDraft(id: string, input: { message?: unknown; revision
 }
 
 function readGoal(database: DatabaseSync, id: string): GoalV2 {
-  const row = database.prepare('SELECT * FROM v2_goals WHERE id=?').get(id) as Record<string, unknown> | undefined;
+  const row = database.prepare('SELECT * FROM v2_goals WHERE id=? AND user_id=?').get(id, currentUserId()) as Record<string, unknown> | undefined;
   if (!row) throw new GoalDraftError('找不到已启用目标', 404);
-  const attributes = database.prepare('SELECT id,name,description,progress FROM v2_goal_attributes WHERE goal_id=? ORDER BY rowid').all(id) as Record<string, unknown>[];
+  const attributes = database.prepare('SELECT id,name,description,progress FROM v2_goal_attributes WHERE user_id=? AND goal_id=? ORDER BY rowid').all(currentUserId(), id) as Record<string, unknown>[];
   return {
     id: String(row.id),
     sourceDraftId: String(row.source_draft_id),
@@ -302,7 +308,7 @@ function readGoal(database: DatabaseSync, id: string): GoalV2 {
 
 export function listEnabledGoals() {
   return withDatabase(database => {
-    const rows = database.prepare('SELECT id FROM v2_goals ORDER BY created_at DESC').all() as { id: string }[];
+    const rows = database.prepare('SELECT id FROM v2_goals WHERE user_id=? ORDER BY created_at DESC').all(currentUserId()) as { id: string }[];
     return rows.map(row => readGoal(database, row.id));
   });
 }
@@ -322,13 +328,14 @@ function goalDraftIssues(draft: GoalDraftV2) {
 }
 
 export function confirmGoalDraft(id: string, revisionValue: unknown) {
+  const userId = currentUserId();
   if (!Number.isInteger(revisionValue) || Number(revisionValue) < 1) {
     throw new GoalDraftError('请提供要确认的草稿版本', 400);
   }
   return withDatabase(database => {
     database.exec('BEGIN IMMEDIATE');
     try {
-      const row = database.prepare('SELECT * FROM v2_goal_drafts WHERE id=?').get(id) as Record<string, unknown> | undefined;
+      const row = database.prepare('SELECT * FROM v2_goal_drafts WHERE id=? AND user_id=?').get(id, userId) as Record<string, unknown> | undefined;
       if (!row) throw new GoalDraftError('找不到目标草稿', 404);
       const draft = mapDraft(row);
       if (draft.state === 'confirmed') {
@@ -346,17 +353,17 @@ export function confirmGoalDraft(id: string, revisionValue: unknown) {
       const goalId = randomUUID();
       const createdAt = new Date().toISOString();
       database.prepare(`INSERT INTO v2_goals
-        (id,source_draft_id,source_intent,title,description,constraints_json,created_at)
-        VALUES (?,?,?,?,?,?,?)`)
-        .run(goalId, draft.id, draft.sourceIntent, draft.title, draft.description,
+        (id,user_id,source_draft_id,source_intent,title,description,constraints_json,created_at)
+        VALUES (?,?,?,?,?,?,?,?)`)
+        .run(goalId, userId, draft.id, draft.sourceIntent, draft.title, draft.description,
           JSON.stringify(draft.constraints), createdAt);
-      const insertAttribute = database.prepare(`INSERT INTO v2_goal_attributes (id,goal_id,name,description,progress)
-        VALUES (?,?,?,?,0)`);
+      const insertAttribute = database.prepare(`INSERT INTO v2_goal_attributes (id,user_id,goal_id,name,description,progress)
+        VALUES (?,?,?,?,?,0)`);
       for (const attribute of draft.attributes) {
-        insertAttribute.run(randomUUID(), goalId, attribute.name, attribute.description);
+        insertAttribute.run(randomUUID(), userId, goalId, attribute.name, attribute.description);
       }
-      database.prepare(`UPDATE v2_goal_drafts SET state='confirmed',confirmed_goal_id=?,confirmed_revision=? WHERE id=?`)
-        .run(goalId, draft.revision, draft.id);
+      database.prepare(`UPDATE v2_goal_drafts SET state='confirmed',confirmed_goal_id=?,confirmed_revision=? WHERE id=? AND user_id=?`)
+        .run(goalId, draft.revision, draft.id, userId);
       const goal = readGoal(database, goalId);
       database.exec('COMMIT');
       return { goal, idempotent: false };

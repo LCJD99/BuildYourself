@@ -1,4 +1,5 @@
 import { streamGoalDraft } from '../../../../../../lib/goal-draft-stream';
+import { serviceAuthenticated } from '../../../../../../lib/api-auth';
 import { GoalDraftError, getGoalDraft, getGoalDraftValidation, updateGoalDraft } from '../../../../../../lib/goal-drafts-v2';
 import { proposeGoalDraft } from '../../../../../../lib/goal-draft-agent';
 
@@ -11,7 +12,7 @@ function errorResponse(error: unknown) {
   return Response.json({ error: error instanceof Error ? error.message : '无法更新目标草稿' }, { status: 400 });
 }
 
-export async function POST(request: Request, context: { params: Promise<{ id: string }> }) {
+export const POST = serviceAuthenticated(async function POST(request: Request, context: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await context.params;
     const body = await request.json() as { message?: unknown; revision?: unknown };
@@ -39,4 +40,4 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
   } catch (error) {
     return errorResponse(error);
   }
-}
+});

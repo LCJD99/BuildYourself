@@ -5,18 +5,80 @@ import { randomUUID } from 'node:crypto';
 import { defaultEvidenceRequirements, Evidence, EvidenceLevel, EvidenceNodeId, EvidenceSnapshot, isEvidenceLevel, isMinimumEvidenceLevel, MinimumEvidenceLevel, NodeId, nodes, TaskExecution } from './model';
 
 export function openDatabase() {
-  const path = resolve(process.env.BUILDYOURSELF_DB || './data/graph.sqlite');
+  const path = resolve(/* turbopackIgnore: true */ process.env.BUILDYOURSELF_DB || './data/graph.sqlite');
   mkdirSync(dirname(path), { recursive: true });
   const d = new DatabaseSync(path);
   d.exec(`PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;
     CREATE TABLE IF NOT EXISTS evidence (id TEXT PRIMARY KEY, text TEXT NOT NULL, source TEXT NOT NULL, reference TEXT NOT NULL, observed_at TEXT NOT NULL, created_at TEXT NOT NULL, report_submitted INTEGER, latency_ms REAL, benchmark_complete INTEGER, level TEXT NOT NULL DEFAULT 'E1');
     CREATE TABLE IF NOT EXISTS evidence_links (evidence_id TEXT NOT NULL REFERENCES evidence(id), node_id TEXT NOT NULL, PRIMARY KEY(evidence_id,node_id));
     CREATE TABLE IF NOT EXISTS evidence_revisions (id TEXT PRIMARY KEY, evidence_id TEXT NOT NULL REFERENCES evidence(id), changed_at TEXT NOT NULL, before_json TEXT NOT NULL, after_json TEXT NOT NULL);
-    CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);`);
+    CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS users (
+      id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE, password_hash TEXT NOT NULL,
+      service_unlocked INTEGER NOT NULL DEFAULT 0, service_unlocked_at TEXT,
+      created_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS user_sessions (
+      token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      created_at TEXT NOT NULL, expires_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS user_pi_configs (
+      user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      base_url TEXT NOT NULL, model TEXT NOT NULL, api_key TEXT NOT NULL,
+      verified_at TEXT NOT NULL, updated_at TEXT NOT NULL
+    );`);
   const columns = d.prepare('PRAGMA table_info(evidence)').all() as { name: string }[];
   if (!columns.some(column => column.name === 'level')) d.exec("ALTER TABLE evidence ADD COLUMN level TEXT NOT NULL DEFAULT 'E1'");
   if (!columns.some(column => column.name === 'goal_plan_id')) d.exec('ALTER TABLE evidence ADD COLUMN goal_plan_id TEXT');
   if (!columns.some(column => column.name === 'goal_action_id')) d.exec('ALTER TABLE evidence ADD COLUMN goal_action_id TEXT');
+  const ownedTables = ['v2_goal_drafts', 'v2_goals', 'v2_goal_attributes', 'v2_weekly_plans', 'v2_weekly_plan_versions',
+    'v2_weekly_plan_generation', 'v2_weekly_reviews', 'v2_action_feedback', 'v2_attribute_contributions', 'v2_unplanned_action_kinds', 'payment_orders'];
+  for (const table of ownedTables) {
+    if (!d.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(table)) continue;
+    const fields = d.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
+    if (!fields.some(field => field.name === 'user_id')) d.exec(`ALTER TABLE ${table} ADD COLUMN user_id TEXT NOT NULL DEFAULT ''`);
+  }
+  const compositeKeys: Record<string, { replacements: Array<[string, string]>; appendConstraint?: string }> = {
+    v2_goal_drafts: { replacements: [['UNIQUE(source_draft_id)', 'UNIQUE(user_id, source_draft_id)']] },
+    v2_goals: {
+      replacements: [['source_draft_id TEXT NOT NULL UNIQUE', 'source_draft_id TEXT NOT NULL']],
+      appendConstraint: 'UNIQUE(user_id, source_draft_id)',
+    },
+    v2_goal_attributes: { replacements: [['UNIQUE(goal_id, name)', 'UNIQUE(user_id, goal_id, name)']] },
+    v2_weekly_plans: {
+      replacements: [['week_start TEXT NOT NULL UNIQUE', 'week_start TEXT NOT NULL']],
+      appendConstraint: 'UNIQUE(user_id, week_start)',
+    },
+    v2_weekly_plan_generation: { replacements: [['PRIMARY KEY(goal_id, week_start)', 'PRIMARY KEY(user_id, goal_id, week_start)']] },
+    v2_weekly_reviews: {
+      replacements: [['week_start TEXT PRIMARY KEY', 'week_start TEXT NOT NULL']],
+      appendConstraint: 'PRIMARY KEY(user_id, week_start)',
+    },
+    v2_action_feedback: {
+      replacements: [['idempotency_key TEXT NOT NULL UNIQUE', 'idempotency_key TEXT NOT NULL']],
+      appendConstraint: 'UNIQUE(user_id, idempotency_key)',
+    },
+  };
+  for (const [table, { replacements, appendConstraint }] of Object.entries(compositeKeys)) {
+    const existing = d.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name=?").get(table) as { sql: string } | undefined;
+    if (!existing || replacements.every(([before]) => !existing.sql.includes(before))) continue;
+    let definition = existing.sql;
+    for (const [before, after] of replacements) definition = definition.replace(before, after);
+    definition = definition.replace(/user_id TEXT NOT NULL(?! DEFAULT)/, "user_id TEXT NOT NULL DEFAULT ''");
+    if (!/^\s*user_id\s+TEXT/m.test(definition) && !definition.includes(', user_id TEXT')) definition = definition.replace(/\)\s*$/, ", user_id TEXT NOT NULL DEFAULT ''\n)");
+    if (appendConstraint && !definition.includes(appendConstraint)) definition = definition.replace(/\)\s*$/, `, ${appendConstraint}\n)`);
+    const next = `${table}_user_migration`;
+    d.exec('PRAGMA foreign_keys=OFF');
+    d.exec('BEGIN IMMEDIATE');
+    try {
+      d.exec(definition.replace(`CREATE TABLE ${table}`, `CREATE TABLE ${next}`).replace(`CREATE TABLE IF NOT EXISTS ${table}`, `CREATE TABLE ${next}`));
+      const fields = (d.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).map(field => `"${field.name}"`).join(',');
+      d.exec(`INSERT INTO ${next} (${fields}) SELECT ${fields} FROM ${table}; DROP TABLE ${table}; ALTER TABLE ${next} RENAME TO ${table}; COMMIT;`);
+    } catch (error) {
+      d.exec('ROLLBACK');
+      throw error;
+    } finally { d.exec('PRAGMA foreign_keys=ON'); }
+  }
   return d;
 }
 const validId = (id: unknown): id is NodeId => nodes.some(n => n.id === id);

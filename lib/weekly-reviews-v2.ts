@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import { GoalDraftError, listEnabledGoals } from './goal-drafts-v2';
 import { openDatabase } from './store';
+import { currentUserId } from './user-context';
 import { getLatestActionCompletionByIds, getActionFeedbackForAction, listUnplannedItemsForReview } from './action-feedback-v2';
 import {
   currentWeekStart,
@@ -32,8 +33,9 @@ export type V2WeeklyReview = {
 
 function createReviewsTable(database: DatabaseSync, tableName = 'v2_weekly_reviews') {
   database.exec(`CREATE TABLE IF NOT EXISTS ${tableName} (
+    user_id TEXT NOT NULL,
     id TEXT NOT NULL,
-    week_start TEXT PRIMARY KEY,
+    week_start TEXT NOT NULL,
     status TEXT NOT NULL CHECK (status IN ('awaiting_feedback', 'draft_generated')),
     summary TEXT NOT NULL,
     week_feedback TEXT,
@@ -43,7 +45,8 @@ function createReviewsTable(database: DatabaseSync, tableName = 'v2_weekly_revie
     revision INTEGER,
     request_id TEXT NOT NULL,
     created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY(user_id, week_start)
   )`);
 }
 
@@ -70,10 +73,10 @@ function ensureSchema(database: DatabaseSync) {
     database.exec('BEGIN IMMEDIATE');
     try {
       createReviewsTable(database, 'v2_weekly_reviews_next');
-      database.exec(`INSERT INTO v2_weekly_reviews_next
-        (id, week_start, status, summary, week_feedback, next_week_feedback, next_week_start, plan_id, revision, request_id, created_at, updated_at)
-        SELECT ${idExpr}, week_start, ${statusExpr}, summary, NULLIF(week_feedback, ''), NULLIF(next_week_feedback, ''), ${nextWeekExpr}, NULLIF(plan_id, ''), revision, request_id, created_at, ${updatedAtExpr}
-        FROM v2_weekly_reviews`);
+      database.prepare(`INSERT INTO v2_weekly_reviews_next
+        (user_id, id, week_start, status, summary, week_feedback, next_week_feedback, next_week_start, plan_id, revision, request_id, created_at, updated_at)
+        SELECT ?, ${idExpr}, week_start, ${statusExpr}, summary, NULLIF(week_feedback, ''), NULLIF(next_week_feedback, ''), ${nextWeekExpr}, NULLIF(plan_id, ''), revision, request_id, created_at, ${updatedAtExpr}
+        FROM v2_weekly_reviews`).run('');
       database.exec('DROP TABLE v2_weekly_reviews; ALTER TABLE v2_weekly_reviews_next RENAME TO v2_weekly_reviews; COMMIT');
     } catch (error) {
       database.exec('ROLLBACK');
@@ -83,6 +86,7 @@ function ensureSchema(database: DatabaseSync) {
   }
 
   const columnNames = new Set(columns.map(column => column.name));
+  if (!columnNames.has('user_id')) database.exec("ALTER TABLE v2_weekly_reviews ADD COLUMN user_id TEXT NOT NULL DEFAULT ''");
   if (!columnNames.has('id')) {
     database.exec("ALTER TABLE v2_weekly_reviews ADD COLUMN id TEXT NOT NULL DEFAULT ''");
     database.exec("UPDATE v2_weekly_reviews SET id=week_start WHERE id=''");
@@ -130,7 +134,7 @@ function lastDayOfWeek(value: string) {
 }
 
 function read(database: DatabaseSync, weekStart: string): V2WeeklyReview | null {
-  const row = database.prepare('SELECT * FROM v2_weekly_reviews WHERE week_start=?').get(weekStart) as Record<string, unknown> | undefined;
+  const row = database.prepare('SELECT * FROM v2_weekly_reviews WHERE user_id=? AND week_start=?').get(currentUserId(), weekStart) as Record<string, unknown> | undefined;
   if (!row) return null;
   const status: V2WeeklyReviewStatus = String(row.status) === 'draft_generated' ? 'draft_generated' : 'awaiting_feedback';
   return {
@@ -219,9 +223,9 @@ export async function createWeeklyReview(input: { weekStart: unknown }) {
     const id = existing?.id ?? randomUUID();
     const createdAt = existing?.createdAt ?? now;
     database.prepare(`INSERT INTO v2_weekly_reviews
-      (id, week_start, status, summary, week_feedback, next_week_feedback, next_week_start, plan_id, revision, request_id, created_at, updated_at)
-      VALUES (?, ?, 'awaiting_feedback', ?, NULL, NULL, ?, NULL, NULL, ?, ?, ?)
-      ON CONFLICT(week_start) DO UPDATE SET
+      (user_id, id, week_start, status, summary, week_feedback, next_week_feedback, next_week_start, plan_id, revision, request_id, created_at, updated_at)
+      VALUES (?, ?, ?, 'awaiting_feedback', ?, NULL, NULL, ?, NULL, NULL, ?, ?, ?)
+      ON CONFLICT(user_id,week_start) DO UPDATE SET
         status='awaiting_feedback',
         summary=excluded.summary,
         week_feedback=NULL,
@@ -231,7 +235,7 @@ export async function createWeeklyReview(input: { weekStart: unknown }) {
         revision=NULL,
         request_id=excluded.request_id,
         updated_at=excluded.updated_at`)
-      .run(id, weekStart, proposal.summary, nextWeekStart, requestId, createdAt, now);
+      .run(currentUserId(), id, weekStart, proposal.summary, nextWeekStart, requestId, createdAt, now);
     return read(database, weekStart)!;
   });
 
@@ -310,8 +314,8 @@ export async function submitWeeklyReviewFeedback(
       const now = new Date().toISOString();
       const result = database.prepare(`UPDATE v2_weekly_reviews
         SET status='draft_generated', week_feedback=?, next_week_feedback=?, next_week_start=?, plan_id=?, revision=?, updated_at=?
-        WHERE week_start=?`)
-        .run(weekFeedback, nextWeekFeedback, nextWeekStart, plan.id, plan.revision, now, weekStart);
+        WHERE user_id=? AND week_start=?`)
+        .run(weekFeedback, nextWeekFeedback, nextWeekStart, plan.id, plan.revision, now, currentUserId(), weekStart);
       if (Number(result.changes) !== 1) throw new GoalDraftError('找不到该周复盘。', 404);
       const updated = read(database, weekStart)!;
       database.exec('COMMIT');

@@ -1,5 +1,6 @@
-import { execFile } from 'node:child_process';
 import { GoalDraftError, validateGoalDraftProposal, type GoalDraftProposal, type GoalDraftV2 } from './goal-drafts-v2';
+import { requirePiConfig } from './pi-config';
+import { runPi as executePi } from './pi-runner';
 
 export type GoalDraftAgentResult = { reply: string; draft: GoalDraftProposal };
 
@@ -90,47 +91,11 @@ function promptFor(input: {
 }
 
 function runPi(prompt: string, onReply?: (reply: string) => void): Promise<string> {
-  const command = process.env.BUILDYOURSELF_PI_BIN || 'pi';
-  const model = process.env.BUILDYOURSELF_AGENT_MODEL;
-  const args = [
-    '--print', '--mode', 'text', '--no-session', '--no-tools', '--no-extensions', '--no-mcp', '--no-skills',
-    '--no-context-files', '--no-prompt-templates',
-  ];
-  if (model) args.push('--model', model);
-  args.push('--thinking', 'minimal', '--system-prompt', systemPrompt, '--', prompt);
+  return runAgent(prompt, onReply);
+}
 
-  return new Promise((resolve, reject) => {
-    const child = execFile(command, args, { encoding: 'utf8', timeout: 60_000, maxBuffer: 1024 * 1024 }, (error, stdout) => {
-      if (error) {
-        const childError = error as NodeJS.ErrnoException & { killed?: boolean };
-        if (childError.code === 'ENOENT') {
-          reject(new GoalDraftError(`找不到 PI 命令「${command}」，请设置 BUILDYOURSELF_PI_BIN。`, 503));
-        } else if (childError.killed || childError.code === 'ETIMEDOUT') {
-          reject(new GoalDraftError('PI Agent 响应超时，请检查模型服务后重试。', 504));
-        } else {
-          reject(new GoalDraftError('PI Agent 调用失败，请检查模型认证和服务状态。', 502));
-        }
-        return;
-      }
-      resolve(stdout);
-    });
-    let partial = '';
-    let previous = '';
-    child.stdout?.on('data', (chunk: string) => {
-      partial += chunk;
-      const match = partial.match(/"reply"\s*:\s*"((?:[^"\\]|\\[\s\S])*)/);
-      if (!match) return;
-      let raw = match[1];
-      while (raw) {
-        try {
-          const reply = JSON.parse(`"${raw}"`) as string;
-          if (reply !== previous) { previous = reply; onReply?.(reply); }
-          break;
-        } catch { raw = raw.slice(0, -1); }
-      }
-    });
-    child.stdin?.end();
-  });
+function runAgent(prompt: string, onReply?: (reply: string) => void) {
+  return executePi(requirePiConfig(), prompt, systemPrompt, onReply);
 }
 
 function parseAgentResult(stdout: string): GoalDraftAgentResult {

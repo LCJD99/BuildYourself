@@ -1,4 +1,5 @@
 import { streamGoalDraft } from '../../../../lib/goal-draft-stream';
+import { serviceAuthenticated } from '../../../../lib/api-auth';
 import { GoalDraftError, createGoalDraft, getGoalDraftValidation } from '../../../../lib/goal-drafts-v2';
 import { proposeGoalDraft } from '../../../../lib/goal-draft-agent';
 
@@ -11,7 +12,7 @@ function errorResponse(error: unknown) {
   return Response.json({ error: error instanceof Error ? error.message : '无法创建目标草稿' }, { status: 400 });
 }
 
-export async function POST(request: Request) {
+export const POST = serviceAuthenticated(async function POST(request: Request) {
   try {
     const body = await request.json() as { message?: unknown };
     if (typeof body.message !== 'string' || !body.message.trim()) {
@@ -32,4 +33,4 @@ export async function POST(request: Request) {
   } catch (error) {
     return errorResponse(error);
   }
-}
+});

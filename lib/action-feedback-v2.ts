@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import { GoalDraftError, getEnabledGoal, listEnabledGoals, type GoalV2 } from './goal-drafts-v2';
 import { openDatabase } from './store';
+import { currentUserId } from './user-context';
 import { proposeActionAssessment, type ActionAssessmentResult } from './action-feedback-agent';
 import { findConfirmedPlannedActionInDatabase, getConfirmedPlannedAction, type ConfirmedPlannedAction } from './weekly-plans-v2';
 
@@ -71,7 +72,8 @@ function ensureSchema(database: DatabaseSync) {
   database.exec(`
     CREATE TABLE IF NOT EXISTS v2_action_feedback (
       id TEXT PRIMARY KEY,
-      idempotency_key TEXT NOT NULL UNIQUE,
+      user_id TEXT NOT NULL,
+      idempotency_key TEXT NOT NULL,
       request_fingerprint TEXT NOT NULL,
       action_id TEXT,
       action_snapshot_json TEXT NOT NULL,
@@ -80,12 +82,14 @@ function ensureSchema(database: DatabaseSync) {
       completion REAL NOT NULL CHECK (completion >= 0 AND completion <= 1),
       confidence REAL NOT NULL CHECK (confidence >= 0 AND confidence <= 1),
       reply TEXT NOT NULL,
-      created_at TEXT NOT NULL
+      created_at TEXT NOT NULL,
+      UNIQUE(user_id, idempotency_key)
     );
     CREATE INDEX IF NOT EXISTS v2_action_feedback_action_created
-      ON v2_action_feedback(action_id, created_at DESC);
+      ON v2_action_feedback(user_id, action_id, created_at DESC);
     CREATE TABLE IF NOT EXISTS v2_attribute_contributions (
       id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
       feedback_id TEXT NOT NULL REFERENCES v2_action_feedback(id) ON DELETE CASCADE,
       action_id TEXT NOT NULL,
       goal_id TEXT NOT NULL,
@@ -100,6 +104,7 @@ function ensureSchema(database: DatabaseSync) {
     CREATE INDEX IF NOT EXISTS v2_attribute_contributions_goal_attribute
       ON v2_attribute_contributions(goal_id, attribute_id, created_at DESC);
     CREATE TABLE IF NOT EXISTS v2_unplanned_action_kinds (
+      user_id TEXT NOT NULL,
       feedback_id TEXT PRIMARY KEY REFERENCES v2_action_feedback(id) ON DELETE CASCADE,
       kind TEXT NOT NULL CHECK (kind IN ('action','misc'))
     );
@@ -129,8 +134,8 @@ function currentShanghaiDate(now = new Date()): string {
 function loadGoalLookupFromDatabase(database: DatabaseSync): Map<string, ActionGoalSummary> {
   const hasGoals = database.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='v2_goals'").get();
   if (!hasGoals) return new Map();
-  const goalRows = database.prepare('SELECT id, title FROM v2_goals').all() as Array<{ id: string; title: string }>;
-  const attrRows = database.prepare('SELECT id, goal_id, name FROM v2_goal_attributes ORDER BY rowid').all() as Array<{
+  const goalRows = database.prepare('SELECT id, title FROM v2_goals WHERE user_id=?').all(currentUserId()) as Array<{ id: string; title: string }>;
+  const attrRows = database.prepare('SELECT id, goal_id, name FROM v2_goal_attributes WHERE user_id=? ORDER BY rowid').all(currentUserId()) as Array<{
     id: string;
     goal_id: string;
     name: string;
@@ -172,7 +177,7 @@ function mapFeedback(
 ): ActionFeedback {
   const id = String(row.id);
   const unplannedKind = row.unplanned_kind === undefined
-    ? (database.prepare('SELECT kind FROM v2_unplanned_action_kinds WHERE feedback_id=?').get(id) as { kind: string } | undefined)?.kind ?? null
+    ? (database.prepare('SELECT kind FROM v2_unplanned_action_kinds WHERE user_id=? AND feedback_id=?').get(currentUserId(), id) as { kind: string } | undefined)?.kind ?? null
     : (row.unplanned_kind === null ? null : String(row.unplanned_kind));
   const kind: ActionFeedbackKind = unplannedKind === 'misc'
     ? 'misc'
@@ -188,7 +193,7 @@ function mapFeedback(
   const submittedAt = String(row.created_at);
   const message = String(row.message);
   const contributions = database.prepare(`SELECT id,goal_id,attribute_id,amount,cumulative_amount
-    FROM v2_attribute_contributions WHERE feedback_id=? ORDER BY rowid`).all(id) as Array<Record<string, unknown>>;
+    FROM v2_attribute_contributions WHERE user_id=? AND feedback_id=? ORDER BY rowid`).all(currentUserId(), id) as Array<Record<string, unknown>>;
 
   let actionId: string | null = null;
   let action: LinkedActionSummary | null = null;
@@ -269,7 +274,7 @@ function readFeedbackRowByKey(database: DatabaseSync, idempotencyKey: string) {
   return database.prepare(`SELECT f.*, k.kind AS unplanned_kind
     FROM v2_action_feedback f
     LEFT JOIN v2_unplanned_action_kinds k ON k.feedback_id = f.id
-    WHERE f.idempotency_key=?`).get(idempotencyKey) as Record<string, unknown> | undefined;
+    WHERE f.user_id=? AND f.idempotency_key=?`).get(currentUserId(), idempotencyKey) as Record<string, unknown> | undefined;
 }
 
 export function getActionFeedback(id: string) {
@@ -277,7 +282,7 @@ export function getActionFeedback(id: string) {
     const row = database.prepare(`SELECT f.*, k.kind AS unplanned_kind
       FROM v2_action_feedback f
       LEFT JOIN v2_unplanned_action_kinds k ON k.feedback_id = f.id
-      WHERE f.id=?`).get(id) as Record<string, unknown> | undefined;
+      WHERE f.user_id=? AND f.id=?`).get(currentUserId(), id) as Record<string, unknown> | undefined;
     if (!row) throw new GoalDraftError('找不到行动反馈', 404);
     return feedbackResponsePayload(mapFeedback(database, row));
   });
@@ -289,8 +294,8 @@ export function getActionFeedbackForAction(actionId: string): ActionFeedback[] {
     const rows = database.prepare(`SELECT f.*, k.kind AS unplanned_kind
       FROM v2_action_feedback f
       LEFT JOIN v2_unplanned_action_kinds k ON k.feedback_id = f.id
-      WHERE f.action_id=? AND (k.kind IS NULL OR k.kind='action')
-      ORDER BY f.created_at ASC, f.rowid ASC`).all(actionId) as Array<Record<string, unknown>>;
+      WHERE f.user_id=? AND f.action_id=? AND (k.kind IS NULL OR k.kind='action')
+      ORDER BY f.created_at ASC, f.rowid ASC`).all(currentUserId(), actionId) as Array<Record<string, unknown>>;
     return rows.map(row => mapFeedback(database, row, goalsById));
   });
 }
@@ -302,7 +307,7 @@ export function getGoalAttributeContributions(goalId: string, attributeId: strin
     const rows = database.prepare(`SELECT c.id AS contribution_id,c.action_id,c.goal_id,c.attribute_id,c.amount,c.cumulative_amount,
         f.id AS feedback_id,f.message,f.performed_on,f.completion,f.confidence,f.reply,f.created_at
       FROM v2_attribute_contributions c JOIN v2_action_feedback f ON f.id=c.feedback_id
-      WHERE c.goal_id=? AND c.attribute_id=? ORDER BY c.created_at,c.id`).all(goalId, attributeId) as Array<Record<string, unknown>>;
+      WHERE c.user_id=? AND c.goal_id=? AND c.attribute_id=? ORDER BY c.created_at,c.id`).all(currentUserId(), goalId, attributeId) as Array<Record<string, unknown>>;
     return rows.map(row => ({
       id: String(row.contribution_id),
       actionId: String(row.action_id),
@@ -331,8 +336,8 @@ export function getLatestActionFeedbackMetaByIds(actionIds: string[]): Record<st
     const rows = database.prepare(`SELECT f.action_id,f.completion,f.performed_on,f.created_at
       FROM v2_action_feedback f
       LEFT JOIN v2_unplanned_action_kinds k ON k.feedback_id = f.id
-      WHERE f.action_id IN (${placeholders}) AND (k.kind IS NULL OR k.kind='action')
-      ORDER BY f.created_at DESC, f.rowid DESC`).all(...uniqueIds) as Array<{
+      WHERE f.user_id=? AND f.action_id IN (${placeholders}) AND (k.kind IS NULL OR k.kind='action')
+      ORDER BY f.created_at DESC, f.rowid DESC`).all(currentUserId(), ...uniqueIds) as Array<{
       action_id: string;
       completion: number;
       performed_on: string | null;
@@ -369,8 +374,8 @@ export function getActionRecord(actionId: string) {
     const latestRow = database.prepare(`SELECT f.action_snapshot_json, k.kind AS unplanned_kind
       FROM v2_action_feedback f
       LEFT JOIN v2_unplanned_action_kinds k ON k.feedback_id = f.id
-      WHERE f.action_id=? AND (k.kind IS NULL OR k.kind='action')
-      ORDER BY f.created_at DESC, f.rowid DESC LIMIT 1`).get(actionId) as {
+      WHERE f.user_id=? AND f.action_id=? AND (k.kind IS NULL OR k.kind='action')
+      ORDER BY f.created_at DESC, f.rowid DESC LIMIT 1`).get(currentUserId(), actionId) as {
       action_snapshot_json: string;
       unplanned_kind: string | null;
     } | undefined;
@@ -424,8 +429,8 @@ export function listUnplannedActionsForCalendar(startDate: string, endDate: stri
     const rows = database.prepare(`SELECT f.action_snapshot_json, f.performed_on, f.created_at, f.completion
       FROM v2_action_feedback f
       JOIN v2_unplanned_action_kinds k ON k.feedback_id=f.id
-      WHERE k.kind='action' AND f.performed_on>=? AND f.performed_on<=?
-      ORDER BY f.performed_on, f.created_at, f.rowid`).all(startDate, endDate) as Array<{
+      WHERE f.user_id=? AND k.kind='action' AND f.performed_on>=? AND f.performed_on<=?
+      ORDER BY f.performed_on, f.created_at, f.rowid`).all(currentUserId(), startDate, endDate) as Array<{
       action_snapshot_json: string;
       performed_on: string;
       created_at: string;
@@ -445,7 +450,7 @@ export function listUnplannedItemsForReview(startDate: string, endDate: string) 
   return withDatabase(database => {
     const rows = database.prepare(`SELECT f.id,f.action_id,f.action_snapshot_json,f.message,f.performed_on,f.completion,f.confidence,f.reply,f.created_at,k.kind
       FROM v2_action_feedback f JOIN v2_unplanned_action_kinds k ON k.feedback_id=f.id
-      WHERE f.performed_on>=? AND f.performed_on<=? ORDER BY f.performed_on,f.created_at,f.id`).all(startDate, endDate) as Array<Record<string, unknown>>;
+      WHERE f.user_id=? AND f.performed_on>=? AND f.performed_on<=? ORDER BY f.performed_on,f.created_at,f.id`).all(currentUserId(), startDate, endDate) as Array<Record<string, unknown>>;
     return rows.map(row => ({
       kind: String(row.kind) as 'action' | 'misc',
       action: row.kind === 'action' ? JSON.parse(String(row.action_snapshot_json)) as ConfirmedPlannedAction : null,
@@ -484,8 +489,8 @@ function requestFingerprint(mode: 'planned' | 'unplanned', actionId: string | nu
 }
 
 function currentCumulative(database: DatabaseSync, actionId: string, attributeId: string): number {
-  const row = database.prepare('SELECT COALESCE(SUM(amount),0) AS total FROM v2_attribute_contributions WHERE action_id=? AND attribute_id=?')
-    .get(actionId, attributeId) as { total: number };
+  const row = database.prepare('SELECT COALESCE(SUM(amount),0) AS total FROM v2_attribute_contributions WHERE user_id=? AND action_id=? AND attribute_id=?')
+    .get(currentUserId(), actionId, attributeId) as { total: number };
   return Number(row.total);
 }
 
@@ -548,8 +553,8 @@ async function submitPlannedFeedbackInternal(input: {
       const id = randomUUID();
       const createdAt = new Date().toISOString();
       database.prepare(`INSERT INTO v2_action_feedback
-        (id,idempotency_key,request_fingerprint,action_id,action_snapshot_json,message,performed_on,completion,confidence,reply,created_at)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?)`).run(id, idempotencyKey, fingerprint, actionId, JSON.stringify(action), message,
+        (id,user_id,idempotency_key,request_fingerprint,action_id,action_snapshot_json,message,performed_on,completion,confidence,reply,created_at)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`).run(id, currentUserId(), idempotencyKey, fingerprint, actionId, JSON.stringify(action), message,
         performedOn, assessment.completion, assessment.confidence, assessment.reply, createdAt);
 
       const contributionByAttribute = new Map(assessment.contributions.map(item => [item.attributeId, item.amount]));
@@ -562,11 +567,11 @@ async function submitPlannedFeedbackInternal(input: {
         if (amount <= 0) continue;
         const cumulativeAmount = prior + amount;
         database.prepare(`INSERT INTO v2_attribute_contributions
-          (id,feedback_id,action_id,goal_id,attribute_id,amount,cumulative_amount,created_at)
-          VALUES (?,?,?,?,?,?,?,?)`).run(randomUUID(), id, actionId, goalId, attributeId, amount, cumulativeAmount, createdAt);
-        database.prepare('UPDATE v2_goal_attributes SET progress=progress+? WHERE id=? AND goal_id=?').run(amount, attributeId, goalId);
+          (id,user_id,feedback_id,action_id,goal_id,attribute_id,amount,cumulative_amount,created_at)
+          VALUES (?,?,?,?,?,?,?,?,?)`).run(randomUUID(), currentUserId(), id, actionId, goalId, attributeId, amount, cumulativeAmount, createdAt);
+        database.prepare('UPDATE v2_goal_attributes SET progress=progress+? WHERE id=? AND goal_id=? AND user_id=?').run(amount, attributeId, goalId, currentUserId());
       }
-      const row = database.prepare(`SELECT f.*, NULL AS unplanned_kind FROM v2_action_feedback f WHERE f.id=?`).get(id) as Record<string, unknown>;
+      const row = database.prepare(`SELECT f.*, NULL AS unplanned_kind FROM v2_action_feedback f WHERE f.user_id=? AND f.id=?`).get(currentUserId(), id) as Record<string, unknown>;
       const feedback = mapFeedback(database, row);
       database.exec('COMMIT');
       return { ...feedbackResponsePayload(feedback), idempotent: false };
@@ -644,12 +649,12 @@ async function submitUnplannedFeedbackInternal(input: {
           };
 
       database.prepare(`INSERT INTO v2_action_feedback
-        (id,idempotency_key,request_fingerprint,action_id,action_snapshot_json,message,performed_on,completion,confidence,reply,created_at)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?)`).run(
-        id, idempotencyKey, fingerprint, storedActionId, JSON.stringify(snapshot), message,
+        (id,user_id,idempotency_key,request_fingerprint,action_id,action_snapshot_json,message,performed_on,completion,confidence,reply,created_at)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+        id, currentUserId(), idempotencyKey, fingerprint, storedActionId, JSON.stringify(snapshot), message,
         performedOn, assessment.completion, assessment.confidence, assessment.reply, createdAt,
       );
-      database.prepare('INSERT INTO v2_unplanned_action_kinds(feedback_id,kind) VALUES (?,?)').run(id, dbKind);
+      database.prepare('INSERT INTO v2_unplanned_action_kinds(user_id,feedback_id,kind) VALUES (?,?,?)').run(currentUserId(), id, dbKind);
 
       if (dbKind === 'action') {
         for (const contribution of contributingAssessments) {
@@ -658,9 +663,9 @@ async function submitUnplannedFeedbackInternal(input: {
           const amount = contribution.amount * assessment.completion * assessment.confidence;
           if (amount <= 0) continue;
           database.prepare(`INSERT INTO v2_attribute_contributions
-            (id,feedback_id,action_id,goal_id,attribute_id,amount,cumulative_amount,created_at)
-            VALUES (?,?,?,?,?,?,?,?)`)
-            .run(randomUUID(), id, actionId, owner.id, contribution.attributeId, amount, amount, createdAt);
+            (id,user_id,feedback_id,action_id,goal_id,attribute_id,amount,cumulative_amount,created_at)
+            VALUES (?,?,?,?,?,?,?,?,?)`)
+            .run(randomUUID(), currentUserId(), id, actionId, owner.id, contribution.attributeId, amount, amount, createdAt);
           database.prepare('UPDATE v2_goal_attributes SET progress=progress+? WHERE id=? AND goal_id=?')
             .run(amount, contribution.attributeId, owner.id);
         }
@@ -669,7 +674,7 @@ async function submitUnplannedFeedbackInternal(input: {
       const row = database.prepare(`SELECT f.*, k.kind AS unplanned_kind
         FROM v2_action_feedback f
         LEFT JOIN v2_unplanned_action_kinds k ON k.feedback_id = f.id
-        WHERE f.id=?`).get(id) as Record<string, unknown>;
+        WHERE f.user_id=? AND f.id=?`).get(currentUserId(), id) as Record<string, unknown>;
       const feedback = mapFeedback(database, row);
       database.exec('COMMIT');
       return { ...feedbackResponsePayload(feedback), idempotent: false };

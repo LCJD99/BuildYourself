@@ -1,3 +1,5 @@
+vi.mock('../lib/pi-config', async importOriginal => ({ ...await importOriginal<typeof import('../lib/pi-config')>(), requireService: () => {} }));
+vi.mock('../lib/auth', async importOriginal => ({ ...await importOriginal<typeof import('../lib/auth')>(), requireApiUser: async () => ({ id: 'test-user', username: 'test-user' }) }));
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -12,6 +14,7 @@ import { GET as getAction } from '../app/api/v2/actions/[id]/route';
 import { GET as getGoal } from '../app/api/v2/goals/[id]/route';
 import { GET as getAttributeContributions } from '../app/api/v2/goals/[id]/attributes/[attributeId]/contributions/route';
 import { getLatestActionCompletionByIds } from '../lib/action-feedback-v2';
+import { runWithUser } from '../lib/user-context';
 import { GET as getCalendarDay } from '../app/api/v2/calendar/days/[date]/route';
 import { GET as getCalendarMonth } from '../app/api/v2/calendar/months/[month]/route';
 
@@ -83,7 +86,7 @@ describe('v0.2 统一行动反馈与行动详情 HTTP API', () => {
     const { goal, action } = await createConfirmedPlannedAction();
 
     const beforeFeedbackAction = await getAction(new Request('http://localhost'), params({ id: action.id }));
-    expect(beforeFeedbackAction.status).toBe(200);
+    expect(beforeFeedbackAction.status, JSON.stringify(await beforeFeedbackAction.clone().json())).toBe(200);
     expect(await beforeFeedbackAction.json()).toMatchObject({
       actionId: action.id,
       source: 'planned',
@@ -109,9 +112,9 @@ describe('v0.2 统一行动反馈与行动详情 HTTP API', () => {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ actionId: action.id, message: '练习并完成了一半的英文介绍。', performedOn: action.date, idempotencyKey: 'feedback-1' }),
     }));
-    const saved = await response.json();
+    const saved = await response.clone().json();
 
-    expect(response.status).toBe(201);
+    expect(response.status, JSON.stringify(await response.clone().json())).toBe(201);
     expect(saved).toMatchObject({
       id: saved.feedback.id,
       kind: 'planned_action',
@@ -172,7 +175,7 @@ describe('v0.2 统一行动反馈与行动详情 HTTP API', () => {
     }]);
     expect(actionRecord.action.id).toBe(action.id);
     expect(actionRecord.feedback).toHaveLength(1);
-    expect(getLatestActionCompletionByIds([action.id, 'no-feedback-yet'])).toEqual({ [action.id]: 0.5, 'no-feedback-yet': null });
+    expect(runWithUser({ id: 'test-user', username: 'test-user' }, () => getLatestActionCompletionByIds([action.id, 'no-feedback-yet']))).toEqual({ [action.id]: 0.5, 'no-feedback-yet': null });
     expect((await getGoal(new Request('http://localhost'), params({ id: goal.id }))).status).toBe(200);
   });
 
@@ -288,13 +291,13 @@ describe('v0.2 统一行动反馈与行动详情 HTTP API', () => {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ actionId: action.id, message, idempotencyKey: 'preserve-raw-feedback' }),
     }));
-    expect(response.status).toBe(201);
+    expect(response.status, JSON.stringify(await response.clone().json())).toBe(201);
     expect((await response.json()).feedback.message).toBe(message);
   });
 
   it('空结果和从未反馈的行动可安全查询完成度', () => {
-    expect(getLatestActionCompletionByIds([])).toEqual({});
-    expect(getLatestActionCompletionByIds(['missing-action'])).toEqual({ 'missing-action': null });
+    expect(runWithUser({ id: 'test-user', username: 'test-user' }, () => getLatestActionCompletionByIds([]))).toEqual({});
+    expect(runWithUser({ id: 'test-user', username: 'test-user' }, () => getLatestActionCompletionByIds(['missing-action']))).toEqual({ 'missing-action': null });
   });
 
   it('省略 actionId 且有收益时保存为计划外行动、按实际日期显示在日历并可读取行动详情', async () => {
@@ -312,8 +315,8 @@ describe('v0.2 统一行动反馈与行动详情 HTTP API', () => {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
     }));
     const response = await request(requestBody);
-    const result = await response.json();
-    expect(response.status).toBe(201);
+    const result = await response.clone().json();
+    expect(response.status, JSON.stringify(await response.clone().json())).toBe(201);
     expect(result.kind).toBe('unplanned_action');
     expect(result.source).toBe('unplanned');
     expect(result.action).toMatchObject({
@@ -382,8 +385,8 @@ describe('v0.2 统一行动反馈与行动详情 HTTP API', () => {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ message: '凌晨追加了一段英语口语练习。', idempotencyKey: 'default-shanghai-date' }),
     }));
-    expect(response.status).toBe(201);
-    const result = await response.json();
+    expect(response.status, JSON.stringify(await response.clone().json())).toBe(201);
+    const result = await response.clone().json();
     expect(result.performedOn).toBe('2026-11-25');
     expect(result.submittedAt).toBe('2026-11-24T18:00:00.000Z');
   });

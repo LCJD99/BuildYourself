@@ -1,3 +1,4 @@
+vi.mock('../lib/pi-config', async importOriginal => ({ ...await importOriginal<typeof import('../lib/pi-config')>(), requirePiConfig: () => ({ baseUrl: 'https://model.example/v1', model: 'test-model', apiKey: 'test-key' }) }));
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { execFile } = vi.hoisted(() => ({ execFile: vi.fn() }));

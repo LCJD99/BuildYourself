@@ -1,10 +1,13 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { createHttpV2Gateway, MemoryV2Adapter } from './v2/gateway';
-import { resolveUserTimeZone, todayInTimeZone, weekStartForDate } from './v2/domain/calendar';
+import { createHttpV2Gateway } from './v2/gateway';
+import { resolveUserTimeZone, todayInTimeZone } from './v2/domain/calendar';
 import { WorkspaceSession, type SessionIndexStorage, type SessionUrlSync, type WorkspaceSnapshot } from './v2/session/workspace-session';
 import { WorkspaceShell } from './v2/views/WorkspaceShell';
+import { LoginPanel } from './login-panel';
+import { PiConfigPanel } from './pi-config-panel';
+import type { AuthState } from './auth-state';
 
 function browserStorage(): SessionIndexStorage | null {
   if (typeof window === 'undefined') return null;
@@ -29,18 +32,36 @@ function browserUrlSync(): SessionUrlSync | null {
 }
 
 export default function Workspace() {
+  const [auth, setAuth] = useState<AuthState | null>(null);
+  const [authLoading, setAuthLoading] = useState(true);
   const [session, setSession] = useState<WorkspaceSession | null>(null);
   const [snapshot, setSnapshot] = useState<WorkspaceSnapshot | null>(null);
+  const [sessionKey, setSessionKey] = useState(0);
+
+  async function logout() {
+    await fetch('/api/auth/logout', { method: 'POST' });
+    setAuth(null);
+    setSession(null);
+    setSnapshot(null);
+    window.location.assign('/');
+  }
+
+  async function refreshAuth() {
+    const response = await fetch('/api/auth/me', { cache: 'no-store' });
+    if (response.status === 401) { setAuth(null); return; }
+    if (!response.ok) throw new Error('无法读取登录状态');
+    setAuth(await response.json() as AuthState);
+  }
+
+  useEffect(() => { void refreshAuth().catch(() => setAuth(null)).finally(() => setAuthLoading(false)); }, []);
 
   useEffect(() => {
-    const memoryMode = process.env.NEXT_PUBLIC_WORKSPACE_MODE === 'memory';
+    if (!auth?.hasService || !auth.hasPiConfig) { setSession(null); setSnapshot(null); return; }
     const timeZone = resolveUserTimeZone();
     const today = todayInTimeZone(timeZone);
-    const gateway = memoryMode
-      ? new MemoryV2Adapter({ today, currentWeekStart: weekStartForDate(today), timeZone })
-      : createHttpV2Gateway();
+    const gateway = createHttpV2Gateway();
     const created = new WorkspaceSession(gateway, {
-      storage: memoryMode ? null : browserStorage(),
+      storage: browserStorage(),
       urlSync: browserUrlSync(),
     });
     setSession(created);
@@ -62,7 +83,12 @@ export default function Workspace() {
       unsubscribe();
       created.dispose();
     };
-  }, []);
+  }, [auth?.user.id, auth?.hasService, auth?.hasPiConfig, sessionKey]);
+
+  if (authLoading) return <main className="grid min-h-screen place-items-center text-sm text-ctp-subtext1">正在检查登录状态…</main>;
+  if (!auth) return <LoginPanel onAuthenticated={refreshAuth} />;
+  if (!auth.hasService) return <main className="mx-auto max-w-xl space-y-5 px-6 py-20"><div className="flex items-start justify-between gap-4"><h1 className="text-2xl font-semibold">获取完整服务</h1><button className="text-sm text-ctp-mauve" onClick={() => void logout()}>退出登录</button></div><p className="text-sm text-ctp-subtext1">当前账号：{auth.user.username}。一次支付 {process.env.NEXT_PUBLIC_ALIPAY_PRICE ?? '0.01'} 元即可长期使用个人工作空间，不自动续费；付款后按引导配置自己的模型。</p><form method="post" action="/api/payments/checkout"><button className="rounded-lg bg-ctp-mauve px-5 py-2 text-white">支付宝支付 {process.env.NEXT_PUBLIC_ALIPAY_PRICE ?? '0.01'} 元</button></form><a className="inline-block text-sm text-ctp-mauve" href="/payments">查看订单详情</a></main>;
+  if (!auth.hasPiConfig) return <main className="mx-auto max-w-xl space-y-5 px-6 py-16"><div className="flex items-start justify-between gap-4"><div><h1 className="text-2xl font-semibold">配置你的模型</h1><p className="mt-2 text-sm text-ctp-subtext1">当前账号：{auth.user.username}</p></div><button className="text-sm text-ctp-mauve" onClick={() => void logout()}>退出登录</button></div><PiConfigPanel initial={auth.piConfig} onSaved={async () => { await refreshAuth(); setSessionKey(key => key + 1); }} /></main>;
 
   if (!session || !snapshot) {
     return (
@@ -78,5 +104,5 @@ export default function Workspace() {
     );
   }
 
-  return <WorkspaceShell session={session} snapshot={snapshot} memoryMode={process.env.NEXT_PUBLIC_WORKSPACE_MODE === 'memory'} />;
+  return <WorkspaceShell session={session} snapshot={snapshot} user={auth.user} />;
 }

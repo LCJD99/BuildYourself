@@ -17,7 +17,7 @@ import {
   verticalListSortingStrategy,
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { Plus, CircleCheck, CalendarDays, Target, CalendarRange, ArrowLeft, Menu, Sparkles, GripVertical, Sprout } from 'lucide-react';
+import { Plus, CircleCheck, CalendarDays, Target, CalendarRange, ArrowLeft, Menu, Sparkles, GripVertical, Sprout, Settings, LogOut } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
@@ -40,19 +40,40 @@ import { TodayView } from './TodayView';
 import { WeeklyPlanView } from './WeeklyPlanView';
 import { WeeklyReviewView } from './WeeklyReviewView';
 import { WorkspaceAssistantDrawer } from './WorkspaceAssistantDrawer';
+import { PiConfigPanel } from '../../pi-config-panel';
+import type { PublicPiConfig } from '../../pi-config-panel';
 
 export function WorkspaceShell({
   session,
   snapshot,
   memoryMode = false,
+  user,
 }: {
   session: WorkspaceSession;
   snapshot: WorkspaceSnapshot;
   memoryMode?: boolean;
+  user: { username: string };
 }) {
   const { route, overlay } = snapshot.navigation;
   const [navOpen, setNavOpen] = useState(false);
   const [assistantOpen, setAssistantOpen] = useState(false);
+  const [configOpen, setConfigOpen] = useState(false);
+  const [piConfig, setPiConfig] = useState<PublicPiConfig | null>(null);
+  const [configLoading, setConfigLoading] = useState(false);
+  const [configError, setConfigError] = useState('');
+  async function openConfig() {
+    setNavOpen(false);
+    setConfigOpen(true);
+    setPiConfig(null);
+    setConfigLoading(true);
+    setConfigError('');
+    try {
+      const response = await fetch('/api/pi-config', { cache: 'no-store' });
+      if (!response.ok) throw new Error('无法读取模型配置');
+      setPiConfig(await response.json() as PublicPiConfig);
+    } catch { setConfigError('无法读取模型配置，请重试。'); }
+    finally { setConfigLoading(false); }
+  }
   const todayActions = snapshot.calendarDays[snapshot.today]?.actions ?? [];
   const pendingTodayCount = todayActions.filter(item => item.completion === null || item.completion < 1).length;
   const nav = [
@@ -95,10 +116,12 @@ export function WorkspaceShell({
         </nav>
       </SortableContext>
     </DndContext>
+    <Button variant="ghost" className="justify-start" onClick={() => void openConfig()}><Settings />模型配置</Button>
     <Separator />
     <div className="flex items-center justify-between px-2 text-xs text-ctp-subtext1"><span>我的长期目标</span><span>{snapshot.goals.length}</span></div>
     <Scroller className="min-h-0 flex-1">{snapshot.goals.map(goal => <Button key={goal.id} variant="ghost" className={`h-auto w-full justify-start py-2 text-left ${(route.view === 'goal' || route.view === 'attribute') && route.goalId === goal.id ? 'border-l-2 border-l-ctp-mauve bg-ctp-crust text-foreground ring-1 ring-inset ring-ctp-surface0' : ''}`} onClick={() => { setNavOpen(false); void session.navigate({ view: 'goal', goalId: goal.id }); }}><Target /><span className="min-w-0"><strong className="block truncate">{goal.title}</strong><small className="text-ctp-subtext1">{goal.attributes.length} 个属性</small></span></Button>)}</Scroller>
     <Status variant="success"><StatusIndicator /><StatusLabel>{memoryMode ? '前端模拟模式 · 数据仅存内存' : '已连接 /api/v2'}</StatusLabel></Status>
+    <div className="flex items-center justify-between border-t pt-3 text-sm"><span className="truncate">{user.username}</span><Button variant="ghost" size="sm" onClick={() => void fetch('/api/auth/logout', { method: 'POST' }).then(() => window.location.assign('/'))}><LogOut />退出</Button></div>
   </div>;
 
   return (
@@ -144,6 +167,7 @@ export function WorkspaceShell({
 
       {overlay.kind === 'goal-draft' && <GoalDraftDrawer session={session} snapshot={snapshot} />}
       {assistantOpen && <WorkspaceAssistantDrawer session={session} snapshot={snapshot} onClose={() => setAssistantOpen(false)} />}
+      {configOpen && <div className="fixed inset-0 z-40 grid place-items-center bg-black/30 p-4" role="dialog" aria-modal="true" aria-label="模型配置"><div className="relative w-full max-w-lg rounded-2xl border bg-background p-6"><button className="absolute right-3 top-2 text-xl" aria-label="关闭配置" onClick={() => setConfigOpen(false)}>×</button>{piConfig ? <PiConfigPanel initial={piConfig} onSaved={() => { window.location.assign('/'); }} /> : <div className="space-y-4 text-sm text-ctp-subtext1">{configLoading ? <p>正在读取模型配置…</p> : configError ? <><p role="alert" className="text-ctp-red">{configError}</p><button className="rounded-lg bg-ctp-mauve px-4 py-2 text-white" onClick={() => void openConfig()}>重试</button></> : null}</div>}</div></div>}
       {overlay.kind === 'feedback' && (
         <FeedbackModal
           actionId={overlay.actionId}

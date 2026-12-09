@@ -1,9 +1,10 @@
 import { deleteGoalDraft, getGoalDraft, getGoalDraftValidation } from '../../../../../lib/goal-drafts-v2';
+import { serviceAuthenticated } from '../../../../../lib/api-auth';
 import { apiError } from '../../api-error';
 
 export const dynamic = 'force-dynamic';
 
-export async function GET(_request: Request, context: { params: Promise<{ id: string }> }) {
+export const GET = serviceAuthenticated(async function GET(_request: Request, context: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await context.params;
     const draft = getGoalDraft(id);
@@ -11,9 +12,9 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
   } catch (error) {
     return apiError(error, '无法读取目标草稿');
   }
-}
+});
 
-export async function DELETE(_request: Request, context: { params: Promise<{ id: string }> }) {
+export const DELETE = serviceAuthenticated(async function DELETE(_request: Request, context: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await context.params;
     deleteGoalDraft(id);
@@ -21,4 +22,4 @@ export async function DELETE(_request: Request, context: { params: Promise<{ id:
   } catch (error) {
     return apiError(error, '无法清除目标草稿');
   }
-}
+});
